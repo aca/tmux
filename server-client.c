@@ -3024,9 +3024,15 @@ server_client_check_redraw(struct client *c)
 			log_debug("%s: redraw deferred (%zu left)", c->name, n);
 		else
 			log_debug("%s: redraw deferred (blocked)", c->name);
+		/*
+		 * The next write or backoff timeout will run the server loop
+		 * again. Only poll if neither event can wake us.
+		 */
 		if (!evtimer_initialized(&ev))
 			evtimer_set(&ev, server_client_redraw_timer, NULL);
-		if (!evtimer_pending(&ev, NULL)) {
+		if (!event_pending(&tty->event_out, EV_WRITE, NULL) &&
+		    !evtimer_pending(&tty->timer, NULL) &&
+		    !evtimer_pending(&ev, NULL)) {
 			log_debug("redraw timer started");
 			evtimer_add(&ev, &tv);
 		}

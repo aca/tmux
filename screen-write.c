@@ -101,6 +101,7 @@ screen_write_set_cursor(struct screen_write_ctx *ctx, int cx, int cy)
 	struct window_pane	*wp = ctx->wp;
 	struct window		*w;
 	struct screen		*s = ctx->s;
+	struct client		*c;
 	struct timeval		 tv = { .tv_usec = 10000 };
 
 	if (cx != -1 && (u_int)cx == s->cx && cy != -1 && (u_int)cy == s->cy)
@@ -117,14 +118,28 @@ screen_write_set_cursor(struct screen_write_ctx *ctx, int cx, int cy)
 		s->cy = cy;
 	}
 
-	if (wp == NULL)
+	if (wp == NULL || (ctx->flags & SCREEN_WRITE_OFFSET_CHECKED))
 		return;
+	ctx->flags |= SCREEN_WRITE_OFFSET_CHECKED;
 	w = wp->window;
+	if (event_initialized(&w->offset_timer) &&
+	    evtimer_pending(&w->offset_timer, NULL))
+		return;
+
+	/* Cursor motion can only pan a client viewing part of the window. */
+	TAILQ_FOREACH(c, &clients, entry) {
+		if ((c->flags & CLIENT_TERMINAL) &&
+		    c->session != NULL && c->session->curw != NULL &&
+		    c->session->curw->window == w &&
+		    (c->tty.oflag || tty_window_bigger(&c->tty)))
+			break;
+	}
+	if (c == NULL)
+		return;
 
 	if (!event_initialized(&w->offset_timer))
 		evtimer_set(&w->offset_timer, screen_write_offset_timer, w);
-	if (!evtimer_pending(&w->offset_timer, NULL))
-		evtimer_add(&w->offset_timer, &tv);
+	evtimer_add(&w->offset_timer, &tv);
 }
 
 /* Redraw lines. */
