@@ -2432,7 +2432,8 @@ server_client_loop(void)
 	/* Check clients. */
 	TAILQ_FOREACH(c, &clients, entry) {
 		server_client_check_exit(c, 0);
-		if (c->session != NULL && (c->flags & CLIENT_CONTROL))
+		if (c->session != NULL && (c->flags & CLIENT_CONTROL) &&
+		    (~c->flags & CLIENT_CONTROL_NOOUTPUT))
 			control = 1;
 		if (c->session != NULL && c->session->curw != NULL) {
 			server_client_check_modes(c);
@@ -2443,8 +2444,8 @@ server_client_loop(void)
 	}
 
 	/*
-	 * A control client's output buffer can block or unblock any pane.
-	 * Recheck all buffers once more when the last control client leaves.
+	 * Only control clients receiving output can hold back pane data.
+	 * Recheck all buffers once more when the last one stops or leaves.
 	 */
 	if (control || had_control) {
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes) {

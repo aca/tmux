@@ -34,3 +34,18 @@ fi
 exec 3>&-
 wait_for_clients 0 $TMUX || exit 1
 wait_for_text resumed $TMUX capture-pane -pt "$pane" || exit 1
+
+# A no-output observer must not hold data or receive stale output when
+# switching back to normal control mode.
+$TMUX -C attach-session -f no-output <"$dir/in" >"$dir/out" &
+exec 3>"$dir/in"
+wait_for_clients 1 $TMUX || exit 1
+client=$($TMUX list-clients -F '#{client_name}') || exit 1
+$TMUX send-keys -t "$pane" hidden Enter || exit 1
+wait_for_text hidden $TMUX capture-pane -pt "$pane" || exit 1
+$TMUX refresh-client -t "$client" -f '!no-output' || exit 1
+$TMUX send-keys -t "$pane" visible Enter || exit 1
+wait_until grep -q '^%output .*visible' "$dir/out" || exit 1
+if grep -q '^%output .*hidden' "$dir/out"; then
+	exit 1
+fi
