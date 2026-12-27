@@ -882,6 +882,12 @@ screen_print(struct screen *s, int line)
 
 		gl = &s->grid->linedata[y];
 		for (x = 0; x < gl->cellused; x++) {
+			if (gl->nruns != 0) {
+				if (last + 2 >= len)
+					goto out;
+				buf[last++] = grid_packed_text(gl)[x];
+				continue;
+			}
 			gce = &gl->celldata[x];
 			if (gce->flags & GRID_FLAG_PADDING)
 				continue;

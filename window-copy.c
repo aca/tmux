@@ -4664,6 +4664,11 @@ window_copy_cellstring(const struct grid_line *gl, u_int px, size_t *size,
 		return (" ");
 	}
 
+	if (gl->nruns != 0) {
+		*size = 1;
+		*allocated = 0;
+		return (grid_packed_text(gl) + px);
+	}
 	gce = &gl->celldata[px];
 	if (gce->flags & GRID_FLAG_PADDING) {
 		*size = 0;

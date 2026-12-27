@@ -200,6 +200,108 @@ grid_extended_cell(struct grid_line *gl, struct grid_cell_entry *gce,
 }
 
 /*
+ * A packed history line stores the end and style of each run followed by
+ * one byte per cell. Limit the number of runs to bound random access costs.
+ */
+struct grid_cell_run {
+	u_short	end;
+	u_char	attr;
+	u_char	fg;
+	u_char	bg;
+	u_char	flags;
+};
+
+size_t
+grid_line_bytes(const struct grid_line *gl)
+{
+	if (gl->nruns != 0)
+		return (gl->nruns * sizeof *gl->runs + gl->cellsize);
+	return (gl->cellsize * sizeof *gl->celldata);
+}
+
+const char *
+grid_packed_text(const struct grid_line *gl)
+{
+	return ((const char *)(gl->runs + gl->nruns));
+}
+
+static int
+grid_pack_line(struct grid_line *gl, u_int sx)
+{
+	struct grid_cell_run	 runs[8], *run = NULL, *packed;
+	struct grid_cell_entry	*gce;
+	u_char			*text;
+	u_int			 i, n = 0;
+
+	/* Even eight runs must save at least half the cell storage. */
+	if (sx < 32 || gl->extdsize != 0)
+		return (0);
+	for (i = 0; i < sx; i++) {
+		gce = &gl->celldata[i];
+		if (gce->flags & (GRID_FLAG_EXTENDED|GRID_FLAG_PADDING))
+			return (0);
+		if (run != NULL &&
+		    run->attr == gce->data.attr &&
+		    run->fg == gce->data.fg &&
+		    run->bg == gce->data.bg &&
+		    run->flags == gce->flags)
+			continue;
+		if (n == nitems(runs))
+			return (0);
+		if (run != NULL)
+			run->end = i;
+		run = &runs[n++];
+		run->attr = gce->data.attr;
+		run->fg = gce->data.fg;
+		run->bg = gce->data.bg;
+		run->flags = gce->flags;
+	}
+	run->end = sx;
+	packed = xmalloc(n * sizeof *packed + sx);
+	memcpy(packed, runs, n * sizeof *packed);
+	text = (u_char *)(packed + n);
+	for (i = 0; i < sx; i++)
+		text[i] = gl->celldata[i].data.data;
+	free(gl->celldata);
+	gl->runs = packed;
+	gl->nruns = n;
+	gl->cellsize = sx;
+	gl->cellalloc = 0;
+	return (1);
+}
+
+static void
+grid_read_packed(const struct grid_line *gl, u_int px,
+    struct grid_cell_entry *gce)
+{
+	const struct grid_cell_run	*run = gl->runs;
+
+	while (px >= run->end)
+		run++;
+	gce->data.attr = run->attr;
+	gce->data.fg = run->fg;
+	gce->data.bg = run->bg;
+	gce->flags = run->flags;
+	gce->data.data = grid_packed_text(gl)[px];
+}
+
+/* Restore ordinary cells when a line becomes editable again. */
+static void
+grid_unpack_line(struct grid_line *gl)
+{
+	struct grid_cell_entry	*cells;
+	u_int			 i;
+
+	cells = xreallocarray(NULL, gl->cellsize, sizeof *cells);
+	for (i = 0; i < gl->cellsize; i++)
+		grid_read_packed(gl, i, &cells[i]);
+	free(gl->runs);
+	gl->celldata = cells;
+	gl->cellalloc = gl->cellsize;
+	gl->nruns = 0;
+}
+
+/*
  * Compact a history line. Keep the full size of wrapped lines for copy mode
  * and only drop trailing cells cleared with the default background.
  */
@@ -212,6 +314,8 @@ grid_compact_line(struct grid_line *gl)
 	struct grid_extd_entry	*gee;
 	u_int			 px, idx;
 
+	if (gl->nruns != 0)
+		return;
 	if (~gl->flags & GRID_LINE_WRAPPED) {
 		while (sx > gl->cellused) {
 			gce = &gl->celldata[sx - 1];
@@ -221,6 +325,8 @@ grid_compact_line(struct grid_line *gl)
 		}
 	}
 
+	if (grid_pack_line(gl, sx))
+		return;
 	if (sx != gl->cellalloc) {
 		if (sx != 0) {
 			new_data = xreallocarray(NULL, sx, sizeof *new_data);
@@ -342,7 +448,12 @@ grid_compact_history(struct grid *gd, u_int ny)
 struct grid_line *
 grid_get_line(struct grid *gd, u_int line)
 {
-	return (&gd->linedata[line]);
+	struct grid_line	*gl = &gd->linedata[line];
+
+	/* A resize can bring history back into direct use by the tty. */
+	if (gl->nruns != 0 && line >= gd->hsize)
+		grid_unpack_line(gl);
+	return (gl);
 }
 
 /* Get line time. */
@@ -530,7 +641,9 @@ grid_free_line(struct grid *gd, u_int py)
 	image_grid_free_line(gd, gl);
 #endif
 
-	if (gl->celldata != NULL &&
+	if (gl->nruns != 0)
+		free(gl->runs);
+	else if (gl->celldata != NULL &&
 	    grid_line_cache_used < nitems(grid_line_cache)) {
 		n = grid_line_cache_used++;
 		grid_line_cache[n].data = gl->celldata;
@@ -797,6 +910,8 @@ grid_expand_line(struct grid *gd, u_int py, u_int sx, u_int bg)
 	struct grid_line	*gl = &gd->linedata[py];
 	u_int			 oldsize;
 
+	if (gl->nruns != 0)
+		grid_unpack_line(gl);
 	if (sx <= gl->cellsize)
 		return;
 	oldsize = gl->cellsize;
@@ -826,9 +941,14 @@ grid_peek_line(struct grid *gd, u_int py)
 static void
 grid_get_cell1(struct grid_line *gl, u_int px, struct grid_cell *gc)
 {
-	struct grid_cell_entry	*gce = &gl->celldata[px];
+	struct grid_cell_entry	*gce, entry;
 	struct grid_extd_entry	*gee;
 
+	if (gl->nruns != 0) {
+		grid_read_packed(gl, px, &entry);
+		gce = &entry;
+	} else
+		gce = &gl->celldata[px];
 	if (gce->flags & GRID_FLAG_EXTENDED) {
 		if (gce->offset >= gl->extdsize)
 			memcpy(gc, &grid_default_cell, sizeof *gc);
@@ -960,6 +1080,8 @@ grid_set_cells(struct grid *gd, u_int *px, u_int py, const struct grid_cell *gc,
 	if (end == 0)
 		return (0);
 	gl = &gd->linedata[py];
+	if (gl->nruns != 0)
+		grid_unpack_line(gl);
 	if (!grid_cell_needs_extended(gc)) {
 		grid_store_cell(&entry, gc, 0);
 		gce = &entry;
@@ -1672,14 +1794,19 @@ grid_duplicate_lines(struct grid *dst, u_int dy, struct grid *src, u_int sy,
 #ifdef ENABLE_IMAGES
 		dstl->images = NULL;
 #endif
-		if (srcl->cellsize != 0) {
+		if (srcl->nruns != 0) {
+			dstl->runs = xmalloc(grid_line_bytes(srcl));
+			memcpy(dstl->runs, srcl->runs, grid_line_bytes(srcl));
+		} else if (srcl->cellsize != 0) {
 			dstl->celldata = xreallocarray(NULL,
 			    srcl->cellsize, sizeof *dstl->celldata);
 			memcpy(dstl->celldata, srcl->celldata,
 			    srcl->cellsize * sizeof *dstl->celldata);
-		} else
+			dstl->cellalloc = srcl->cellsize;
+		} else {
 			dstl->celldata = NULL;
-		dstl->cellalloc = srcl->cellsize;
+			dstl->cellalloc = 0;
+		}
 		if (srcl->extdsize != 0) {
 			dstl->extdsize = srcl->extdsize;
 			dstl->extdalloc = srcl->extdsize;
@@ -1937,6 +2064,8 @@ grid_reflow_split(struct grid *target, struct grid *gd, u_int sx, u_int yy,
 	first = grid_reflow_add(target, lines);
 
 	/* The first line keeps only the markers within its first at cells. */
+	if (gl->nruns != 0)
+		grid_unpack_line(gl);
 	memcpy(first, gl, sizeof *first);
 	first->cellsize = first->cellused = at;
 	if (first->extdsize != 0)

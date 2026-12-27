@@ -1000,7 +1000,10 @@ struct osc133_data {
 
 /* Grid line. */
 struct grid_line {
-	struct grid_cell_entry	*celldata;
+	union {
+		struct grid_cell_entry	*celldata;
+		struct grid_cell_run	*runs;	/* If nruns != 0. */
+	};
 	struct grid_extd_entry	*extddata;
 
 	u_short			 cellused;
@@ -1012,6 +1015,7 @@ struct grid_line {
 	struct osc133_data	 osc133_data;
 	u_short			 flags;
 	u_short			 cellalloc;
+	u_short			 nruns;
 
 #ifdef ENABLE_IMAGES
 	struct image_line	*images;
@@ -3760,6 +3764,8 @@ void	 grid_set_padding(struct grid *, u_int, u_int, int);
 int	 grid_set_cells(struct grid *, u_int *, u_int, const struct grid_cell *,
 	     const char *, u_int *, int);
 struct grid_line *grid_get_line(struct grid *, u_int);
+size_t	 grid_line_bytes(const struct grid_line *);
+const char *grid_packed_text(const struct grid_line *);
 void	 grid_adjust_lines(struct grid *, u_int);
 void	 grid_clear(struct grid *, u_int, u_int, u_int, u_int, u_int);
 void	 grid_clear_lines(struct grid *, u_int, u_int, u_int);
