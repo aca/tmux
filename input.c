@@ -133,6 +133,7 @@ struct input_ctx {
 	int				flags;
 #define INPUT_DISCARD 0x1
 #define INPUT_LAST 0x2
+#define INPUT_GROUND_TIMER 0x4
 
 	struct input_requests		requests;
 	u_int				request_count;
@@ -794,7 +795,18 @@ input_start_ground_timer(struct input_ctx *ictx)
 {
 	struct timeval	tv = { .tv_sec = 5, .tv_usec = 0 };
 
-	event_add(&ictx->ground_timer, &tv);
+	if (event_add(&ictx->ground_timer, &tv) == 0)
+		ictx->flags |= INPUT_GROUND_TIMER;
+}
+
+/* Only string sequences arm a timer. Ordinary CSI sequences never do. */
+static void
+input_stop_ground_timer(struct input_ctx *ictx)
+{
+	if (ictx->flags & INPUT_GROUND_TIMER) {
+		event_del(&ictx->ground_timer);
+		ictx->flags &= ~INPUT_GROUND_TIMER;
+	}
 }
 
 /* Reset cell state to default. */
@@ -888,7 +900,7 @@ input_free(struct input_ctx *ictx)
 	free(ictx->input_buf);
 
 	free(ictx->since_ground_buf);
-	event_del(&ictx->ground_timer);
+	input_stop_ground_timer(ictx);
 
 #ifdef ENABLE_IMAGES
 	kitty_free_state(ictx->kitty_state);
@@ -1276,7 +1288,7 @@ input_reply(struct input_ctx *ictx, const char *fmt, ...)
 static void
 input_clear(struct input_ctx *ictx)
 {
-	event_del(&ictx->ground_timer);
+	input_stop_ground_timer(ictx);
 
 	*ictx->interm_buf = '\0';
 	ictx->interm_len = 0;
@@ -1296,7 +1308,7 @@ input_clear(struct input_ctx *ictx)
 static void
 input_ground(struct input_ctx *ictx)
 {
-	event_del(&ictx->ground_timer);
+	input_stop_ground_timer(ictx);
 	ictx->since_ground_len = 0;
 	if (ictx->since_ground_space > INPUT_GROUND_START) {
 		ictx->since_ground_space = INPUT_GROUND_START;
