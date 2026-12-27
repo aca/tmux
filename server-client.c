@@ -1836,7 +1836,7 @@ server_client_key_callback(struct cmdq_item *item, void *data)
 	struct window_pane		*wp;
 	struct window_mode_entry	*wme;
 	struct timeval			 tv;
-	struct key_table		*table, *first;
+	struct key_table		*table, *first, *old;
 	struct key_binding		*bd;
 	u_int				 repeat;
 	uint64_t			 flags, prefix_delay;
@@ -2032,6 +2032,7 @@ try_again:
 		 * doesn't disappear.
 		 */
 		table->references++;
+		old = c->keytable;
 
 		/*
 		 * If this is a repeating key, start the timer. Otherwise reset
@@ -2049,7 +2050,8 @@ try_again:
 			c->flags &= ~CLIENT_REPEAT;
 			server_client_set_key_table(c, NULL);
 		}
-		server_status_client(c);
+		if (c->keytable != old || ((c->flags ^ flags) & CLIENT_REPEAT))
+			server_status_client(c);
 
 		/* Execute the key binding. */
 		key_bindings_dispatch(bd, item, c, event, &fs);
