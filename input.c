@@ -2198,9 +2198,9 @@ static size_t
 input_csi_parse(struct input_ctx *ictx, const u_char *buf, size_t len)
 {
 	struct input_param	*ip;
-	size_t			 i;
+	size_t			 i = 0;
 	u_int			 nparams = 0;
-	int			 ch, n = -1;
+	int			 ch, n;
 
 	if (log_get_level() != 0)
 		return (0);
@@ -2208,15 +2208,21 @@ input_csi_parse(struct input_ctx *ictx, const u_char *buf, size_t len)
 		len = sizeof ictx->param_buf;
 	input_clear_params(ictx);
 
-	for (i = 0; i < len; i++) {
+	while (i < len) {
+		n = -1;
 		ch = buf[i];
 		if (ch >= '0' && ch <= '9') {
-			if (n == -1)
-				n = 0;
-			if (n >= INT_MAX / 10)
+			n = ch - '0';
+			while (++i < len) {
+				ch = buf[i];
+				if (ch < '0' || ch > '9')
+					break;
+				if (n >= INT_MAX / 10)
+					return (0);
+				n = 10 * n + (ch - '0');
+			}
+			if (i == len)
 				return (0);
-			n = 10 * n + (ch - '0');
-			continue;
 		}
 		if (ch != ';' && (ch < '@' || ch > '~'))
 			return (0);
@@ -2233,17 +2239,17 @@ input_csi_parse(struct input_ctx *ictx, const u_char *buf, size_t len)
 		}
 		if (ch != ';')
 			break;
-		n = -1;
+		i++;
 	}
 	if (i == len)
 		return (0);
 
-	input_clear(ictx);
+	/* The parser stays in ground and never fills the sequence buffers. */
 	ictx->ch = buf[i];
 	ictx->param_list_len = nparams;
 
 	input_csi_execute(ictx, ictx->ch);
-	input_ground(ictx);
+	ictx->param_list_len = 0; /* Only numbers and missing parameters. */
 
 	return (i + 1);
 }

@@ -4,14 +4,29 @@ const std = @import("std");
 const width = 16;
 const Bytes = @Vector(width, u8);
 
+fn firstNonprintable(data: *const [width]u8) ?usize {
+    const bytes: Bytes = data.*;
+    const shifted = bytes -% @as(Bytes, @splat(0x20));
+    if (std.simd.firstTrue(shifted > @as(Bytes, @splat(0x7e - 0x20)))) |offset|
+        return offset;
+    return null;
+}
+
 // Stop before any control, DEL or UTF-8 byte. C limits len to the row.
 export fn ascii_prefix(data: [*]const u8, len: usize) usize {
     var i: usize = 0;
     while (len - i >= width) : (i += width) {
-        const bytes: Bytes = data[i..][0..width].*;
-        const shifted = bytes -% @as(Bytes, @splat(0x20));
-        if (std.simd.firstTrue(shifted > @as(Bytes, @splat(0x7e - 0x20)))) |offset|
+        if (firstNonprintable(data[i..][0..width])) |offset|
             return i + offset;
+    }
+    if (i != 0) {
+        // The last vector may overlap bytes already checked above.
+        if (i < len) {
+            const start = len - width;
+            if (firstNonprintable(data[start..][0..width])) |offset|
+                return start + offset;
+        }
+        return len;
     }
     while (i < len and data[i] >= 0x20 and data[i] <= 0x7e) i += 1;
     return i;
@@ -47,17 +62,28 @@ fn cellMask(comptime block: usize) @Vector(width, i32) {
     return mask;
 }
 
+fn storeCellsBlock(dst: [*]u8, src: *const [width]u8, style: Bytes) void {
+    const text: Bytes = src.*;
+    inline for (0..cell_size) |block| {
+        const out: *align(1) Bytes = @ptrCast(dst + block * width);
+        out.* = @shuffle(u8, style, text, cellMask(block));
+    }
+}
+
 export fn ascii_store_cells(dst: [*]u8, src: [*]const u8, len: usize, entry: *const [cell_size]u8) void {
     var style: Bytes = @splat(0);
     inline for (0..cell_size) |j| style[j] = entry[j];
 
     var i: usize = 0;
-    while (len - i >= width) : (i += width) {
-        const text: Bytes = src[i..][0..width].*;
-        inline for (0..cell_size) |block| {
-            const out: *align(1) Bytes = @ptrCast(dst + i * cell_size + block * width);
-            out.* = @shuffle(u8, style, text, cellMask(block));
+    while (len - i >= width) : (i += width)
+        storeCellsBlock(dst + i * cell_size, src[i..][0..width], style);
+    if (i != 0) {
+        // End at the last cell, rewriting any overlapping cells identically.
+        if (i < len) {
+            const start = len - width;
+            storeCellsBlock(dst + start * cell_size, src[start..][0..width], style);
         }
+        return;
     }
     while (i < len) : (i += 1) {
         dst[i * cell_size ..][0..cell_size].* = entry.*;

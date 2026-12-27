@@ -2995,10 +2995,10 @@ screen_write_collect_end(struct screen_write_ctx *ctx)
 		px = (i == 0 ? start : end);
 		if (px >= screen_size_x(s))
 			continue;
-		grid_view_get_cell(s->grid, px, s->cy, &gc);
-		if (~gc.flags & GRID_FLAG_PADDING)
+		if (!grid_cell_is_padding(gd, px, gd->hsize + s->cy))
 			continue;
 		check = 0;
+		grid_view_get_cell(gd, px, s->cy, &gc);
 		for (bx = px; bx > 0; bx--) {
 			grid_view_get_cell(s->grid, bx - 1, s->cy, &gc);
 			if (~gc.flags & GRID_FLAG_PADDING) {

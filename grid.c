@@ -511,21 +511,16 @@ grid_reserve_lines(struct grid *gd, u_int used, u_int n)
 	grid_adjust_lines(gd, lines + extra);
 }
 
-/* Fill cells with copies of one entry, doubling the copied block each time. */
+/* Fill cells with copies of one entry. */
 static void
 grid_fill_cells(struct grid_cell_entry *dst, const struct grid_cell_entry *src,
     u_int n)
 {
-	u_int	done = 1, c;
+	const struct grid_cell_entry	 entry = *src;
+	u_int				 i;
 
-	if (n == 0)
-		return;
-	memcpy(dst, src, sizeof *dst);
-	while (done < n) {
-		c = (done < n - done) ? done : n - done;
-		memcpy(dst + done, dst, c * sizeof *dst);
-		done += c;
-	}
+	for (i = 0; i < n; i++)
+		dst[i] = entry;
 }
 
 /* Clear cells, keeping their extended slots when possible. */
@@ -1010,6 +1005,23 @@ grid_get_cell(struct grid *gd, u_int px, u_int py, struct grid_cell *gc)
 		grid_get_cell1(&gd->linedata[py], px, gc);
 }
 
+/* Check for padding without decoding the cell's text and attributes. */
+int
+grid_cell_is_padding(struct grid *gd, u_int px, u_int py)
+{
+	const struct grid_line		*gl = grid_peek_line(gd, py);
+	const struct grid_cell_entry	*gce;
+
+	/* Packed lines contain no padding cells. */
+	if (gl == NULL || px >= gl->cellsize || gl->nruns != 0)
+		return (0);
+	gce = &gl->celldata[px];
+	if (~gce->flags & GRID_FLAG_EXTENDED)
+		return ((gce->flags & GRID_FLAG_PADDING) != 0);
+	return (gce->offset < gl->extdsize &&
+	    (gl->extddata[gce->offset].flags & GRID_FLAG_PADDING));
+}
+
 /* Set cell at position. */
 void
 grid_set_cell(struct grid *gd, u_int px, u_int py, const struct grid_cell *gc)
@@ -1101,6 +1113,7 @@ grid_cell_matches(struct grid_line *gl, u_int px, struct grid_cell_entry *gce,
     struct grid_extd_entry *gee, u_char c)
 {
 	struct grid_cell_entry	*old = &gl->celldata[px];
+	struct grid_cell_entry	 entry;
 	struct grid_extd_entry	*old_gee;
 
 	if (old->flags & GRID_FLAG_EXTENDED) {
@@ -1116,13 +1129,11 @@ grid_cell_matches(struct grid_line *gl, u_int px, struct grid_cell_entry *gce,
 		    old_gee->link != gee->link)
 			return (0);
 	} else {
-		if (gce == NULL ||
-		    old->data.data != c ||
-		    old->flags != gce->flags ||
-		    old->data.attr != gce->data.attr ||
-		    old->data.fg != gce->data.fg ||
-		    old->data.bg != gce->data.bg)
+		if (gce == NULL)
 			return (0);
+		memcpy(&entry, gce, sizeof entry);
+		entry.data.data = c;
+		return (memcmp(old, &entry, sizeof entry) == 0);
 	}
 	return (1);
 }
