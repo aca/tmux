@@ -1037,6 +1037,7 @@ struct grid {
 	u_int			 resize_generation;
 
 	u_int			 compact_lines;
+	u_int			 line_capacity;
 	TAILQ_ENTRY(grid)	 compact_entry;
 
 	struct grid_line	*linedata;

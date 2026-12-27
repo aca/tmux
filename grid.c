@@ -368,7 +368,36 @@ grid_line_set_time(struct grid_line *gl)
 void
 grid_adjust_lines(struct grid *gd, u_int lines)
 {
+	if (lines == gd->line_capacity)
+		return;
 	gd->linedata = xreallocarray(gd->linedata, lines, sizeof *gd->linedata);
+	gd->line_capacity = lines;
+}
+
+/*
+ * Scroll and reflow append lines one at a time. Grow the array in chunks
+ * and reuse the space left by history collection. Callers initialize only
+ * the lines they claim.
+ */
+static void
+grid_reserve_lines(struct grid *gd, u_int used, u_int n)
+{
+	u_int	lines, extra;
+
+	if (n > UINT_MAX - used)
+		fatalx("too many grid lines");
+	lines = used + n;
+	if (lines <= gd->line_capacity)
+		return;
+	extra = lines / 8;
+	if (extra < 8)
+		extra = 8;
+	if (extra > UINT_MAX - lines)
+		extra = 0;
+	/* Leave room up to the history limit when scrolling. */
+	if (gd->hsize < gd->hlimit && extra >= gd->hlimit - gd->hsize)
+		extra = gd->hlimit - gd->hsize - 1;
+	grid_adjust_lines(gd, lines + extra);
 }
 
 /* Clear cells, keeping their extended slots when possible. */
@@ -539,6 +568,7 @@ grid_create(u_int sx, u_int sy, u_int hlimit)
 
 	if (gd->sy != 0)
 		gd->linedata = xcalloc(gd->sy, sizeof *gd->linedata);
+	gd->line_capacity = gd->sy;
 	return (gd);
 }
 
@@ -625,6 +655,8 @@ grid_collect_history(struct grid *gd, int all)
 
 	gd->hsize -= ny;
 	gd->scroll_collected += ny;
+	if (all)
+		grid_adjust_lines(gd, gd->hsize + gd->sy);
 	if (gd->hscrolled > gd->hsize)
 		gd->hscrolled = gd->hsize;
 }
@@ -658,8 +690,7 @@ grid_scroll_history(struct grid *gd, u_int bg)
 	u_int	yy;
 
 	yy = gd->hsize + gd->sy;
-	gd->linedata = xreallocarray(gd->linedata, yy + 1,
-	    sizeof *gd->linedata);
+	grid_reserve_lines(gd, yy, 1);
 	grid_empty_line(gd, yy, bg);
 
 	gd->hscrolled++;
@@ -679,8 +710,7 @@ grid_clear_history(struct grid *gd)
 	gd->hsize = 0;
 	gd->scroll_generation++;
 
-	gd->linedata = xreallocarray(gd->linedata, gd->sy,
-	    sizeof *gd->linedata);
+	grid_adjust_lines(gd, gd->sy);
 }
 
 /* Scroll a region up, moving the top line into the history. */
@@ -692,8 +722,7 @@ grid_scroll_history_region(struct grid *gd, u_int upper, u_int lower, u_int bg)
 
 	/* Create a space for a new line. */
 	yy = gd->hsize + gd->sy;
-	gd->linedata = xreallocarray(gd->linedata, yy + 1,
-	    sizeof *gd->linedata);
+	grid_reserve_lines(gd, yy, 1);
 
 	/* Move the entire screen down to free a space for this line. */
 	gl_history = &gd->linedata[gd->hsize];
@@ -1684,12 +1713,11 @@ static struct grid_line *
 grid_reflow_add(struct grid *gd, u_int n)
 {
 	struct grid_line	*gl;
-	u_int			 sy = gd->sy + n;
 
-	gd->linedata = xreallocarray(gd->linedata, sy, sizeof *gd->linedata);
+	grid_reserve_lines(gd, gd->sy, n);
 	gl = &gd->linedata[gd->sy];
 	memset(gl, 0, n * (sizeof *gl));
-	gd->sy = sy;
+	gd->sy += n;
 	return (gl);
 }
 
@@ -2042,6 +2070,7 @@ grid_reflow(struct grid *gd, u_int sx)
 		gd->hscrolled = gd->hsize;
 	free(gd->linedata);
 	gd->linedata = target->linedata;
+	gd->line_capacity = target->line_capacity;
 	free(target);
 	gd->compact_lines = 0;
 	grid_compact_history(gd, gd->hsize);
