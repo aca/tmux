@@ -211,6 +211,8 @@ static void	input_csi_dispatch_sm_graphics(struct input_ctx *);
 static void	input_csi_dispatch_winops(struct input_ctx *);
 static void	input_csi_dispatch_sgr_256(struct input_ctx *, int, u_int *);
 static void	input_csi_dispatch_sgr_rgb(struct input_ctx *, int, u_int *);
+static int	input_csi_dispatch_sgr_rgb_do(struct input_ctx *, int, int, int,
+		    int);
 static void	input_csi_dispatch_sgr(struct input_ctx *);
 static int	input_dcs_dispatch(struct input_ctx *);
 static int	input_top_bit_set(struct input_ctx *);
@@ -2193,12 +2195,42 @@ input_csi_dispatch(struct input_ctx *ictx)
 	return (0);
 }
 
+/* Try a single RGB colour. Leave combined and incomplete SGRs to the parser. */
+static size_t
+input_csi_rgb(struct input_ctx *ictx, const u_char *buf, size_t len)
+{
+	size_t	 i = 5;
+	int	 rgb[3], n, value;
+
+	if (len < 11 || (buf[0] != '3' && buf[0] != '4' && buf[0] != '5') ||
+	    memcmp(buf + 1, "8;2;", 4) != 0)
+		return (0);
+	for (n = 0; n < 3; n++) {
+		if (i == len || buf[i] < '0' || buf[i] > '9')
+			return (0);
+		value = 0;
+		do {
+			value = 10 * value + (buf[i++] - '0');
+			if (value > 255 || i == len)
+				return (0);
+		} while (buf[i] >= '0' && buf[i] <= '9');
+		if (buf[i++] != (n == 2 ? 'm' : ';'))
+			return (0);
+		rgb[n] = value;
+	}
+	input_csi_dispatch_sgr_rgb_do(ictx, (buf[0] - '0') * 10 + 8,
+	    rgb[0], rgb[1], rgb[2]);
+	ictx->ch = 'm';
+	ictx->flags &= ~INPUT_LAST;
+	return (i);
+}
+
 /* Parse a complete CSI with only numeric or missing parameters. */
 static size_t
 input_csi_parse(struct input_ctx *ictx, const u_char *buf, size_t len)
 {
 	struct input_param	*ip;
-	size_t			 i = 0;
+	size_t			 i;
 	u_int			 nparams = 0;
 	int			 ch, n;
 
@@ -2208,6 +2240,9 @@ input_csi_parse(struct input_ctx *ictx, const u_char *buf, size_t len)
 		len = sizeof ictx->param_buf;
 	input_clear_params(ictx);
 
+	i = input_csi_rgb(ictx, buf, len);
+	if (i != 0)
+		return (i);
 	while (i < len) {
 		n = -1;
 		ch = buf[i];

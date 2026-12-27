@@ -28,6 +28,11 @@ check_capture sgr-uscolour 'ABC'
 check_sgr sgr-uscolour \
     '\033[4m\033[58;5;45mA\033[58;2;10;20;30mB\033[0;4mC\033[0m'
 
+start_pane sgr-rgb 20 3 '\033[38;2;0;9;255mA\033[48;2;10;20;30mB\033[4m\033[58;2;1;2;3mC\033[0mD\n'
+check_capture sgr-rgb 'ABCD'
+check_sgr sgr-rgb \
+    '\033[38;2;0;9;255mA\033[48;2;10;20;30mB\033[4m\033[58;2;1;2;3mC\033[0mD'
+
 start_pane sgr-reset 20 3 '\033[90;100mA\033[0mB\033[91;101mC\033[39;49mD\n'
 check_capture sgr-reset 'ABCD'
 check_sgr sgr-reset \
