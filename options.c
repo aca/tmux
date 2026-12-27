@@ -156,7 +156,7 @@ options_map_name(const char *name)
 	const struct options_name_map	*map;
 
 	for (map = options_other_names; map->from != NULL; map++) {
-		if (strcmp(map->from, name) == 0)
+		if (*map->from == *name && strcmp(map->from, name) == 0)
 			return (map->to);
 	}
 	return (name);
@@ -273,11 +273,14 @@ options_get_only(struct options *oo, const char *name)
 	struct options_entry	o = { .name = name }, *found;
 
 	found = RB_FIND(options_tree, &oo->tree, &o);
-	if (found == NULL) {
-		o.name = options_map_name(name);
-		return (RB_FIND(options_tree, &oo->tree, &o));
-	}
-	return (found);
+	if (found != NULL)
+		return (found);
+
+	/* Only search this tree again if the name was an alias. */
+	o.name = options_map_name(name);
+	if (o.name == name)
+		return (NULL);
+	return (RB_FIND(options_tree, &oo->tree, &o));
 }
 
 struct options_entry *

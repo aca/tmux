@@ -60,11 +60,13 @@ check_window_name(struct window *w)
 	if (w->active == NULL)
 		return;
 
-	if (!options_get_number(w->options, "automatic-rename"))
-		return;
-
 	if (~w->active->flags & PANE_CHANGED) {
 		log_debug("@%u active pane not changed", w->id);
+		return;
+	}
+	if (!options_get_number(w->options, "automatic-rename")) {
+		/* Enabling automatic-rename marks the active pane again. */
+		w->active->flags &= ~PANE_CHANGED;
 		return;
 	}
 	log_debug("@%u active pane changed", w->id);

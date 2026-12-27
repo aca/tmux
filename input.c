@@ -3216,6 +3216,8 @@ input_exit_rename(struct input_ctx *ictx)
 			options_remove_or_default(o, NULL, NULL);
 		if (!options_get_number(w->options, "automatic-rename"))
 			window_set_name(w, "", CLEAN_UNTRUSTED);
+		else if (w->active != NULL)
+			w->active->flags |= PANE_CHANGED;
 	} else {
 		options_set_number(w->options, "automatic-rename", 0);
 		window_set_name(w, ictx->input_buf, CLEAN_UNTRUSTED);

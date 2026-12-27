@@ -165,5 +165,15 @@ wait_for_output 'esc\ape' $TMUX display-message -p '#{window_name}' || exit 1
 $TMUX rename-window "$(printf 'tab\there')" || exit 1
 must_equal "$($TMUX display-message -p '#{window_name}')" 'tab\there'
 
+# Re-enabling automatic naming must work without fresh output from the
+# active pane, including when a different pane resets the name.
+$TMUX set -gw automatic-rename-format automatic || exit 1
+$TMUX set -gw automatic-rename on || exit 1
+$TMUX set -uw automatic-rename || exit 1
+wait_for_output automatic $TMUX display -p '#{window_name}' || exit 1
+$TMUX rename-window manual || exit 1
+$TMUX split-window -d "printf '\033k\033\\\\'; exec cat" || exit 1
+wait_for_output automatic $TMUX display -p '#{window_name}' || exit 1
+
 $TMUX kill-server 2>/dev/null
 exit 0
