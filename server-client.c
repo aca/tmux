@@ -2585,6 +2585,10 @@ out:
 	 * accept any more data.
 	 */
 	log_debug("%s: pane %%%u is %s", __func__, wp->id, off ? "off" : "on");
+#ifdef ENABLE_DARWIN_KQUEUE
+	if (osdep_pane_read(wp, !off))
+		return;
+#endif
 	if (off)
 		bufferevent_disable(wp->event, EV_READ);
 	else

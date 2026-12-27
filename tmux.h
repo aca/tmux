@@ -1484,6 +1484,9 @@ struct window_pane {
 	char		*cmd_line;
 
 	int		 fd;
+#ifdef ENABLE_DARWIN_KQUEUE
+	enum { PANE_DIRECT, PANE_QUEUED, PANE_READY, PANE_FALLBACK } read_state;
+#endif
 	struct bufferevent *event;
 
 	struct window_pane_offset offset;
@@ -4415,6 +4418,9 @@ int		 utf8_cstrhas(const char *, const struct utf8_data *);
 char		*osdep_get_name(int, char *);
 char		*osdep_get_cwd(int);
 struct event_base *osdep_event_init(void);
+#ifdef ENABLE_DARWIN_KQUEUE
+int		 osdep_pane_read(struct window_pane *, int);
+#endif
 
 /* utf8-combined.c */
 int		 utf8_has_zwj(const struct utf8_data *);

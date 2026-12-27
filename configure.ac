@@ -91,6 +91,20 @@ if test "x$enable_zig" = xyes; then
 fi
 AM_CONDITIONAL(ENABLE_ZIG, test "x$enable_zig" = xyes)
 
+# Optional kqueue for pane reads on macOS.
+AC_ARG_ENABLE(
+	darwin-kqueue,
+	AS_HELP_STRING(--enable-darwin-kqueue, use kqueue for idle panes on macOS),
+	,
+	enable_darwin_kqueue=no
+)
+if test "x$enable_darwin_kqueue" = xyes; then
+	case "$host_os" in
+		*darwin*) AC_DEFINE(ENABLE_DARWIN_KQUEUE) ;;
+		*) AC_MSG_ERROR([--enable-darwin-kqueue requires macOS]) ;;
+	esac
+fi
+
 # Is this --enable-asan?
 AC_ARG_ENABLE(
 	asan,
@@ -1259,6 +1273,9 @@ AC_MSG_NOTICE([systemd: $systemd_version])
 AC_MSG_NOTICE([utempter: $utempter_version])
 AC_MSG_NOTICE([utf8proc: $utf8proc_version])
 AC_MSG_NOTICE([Zig ASCII fast paths: $enable_zig])
+if test "x$PLATFORM" = xdarwin; then
+	AC_MSG_NOTICE([kqueue for idle panes: $enable_darwin_kqueue])
+fi
 AC_MSG_NOTICE([])
 
 # Save our CFLAGS/CPPFLAGS/LDFLAGS for the Makefile and restore the old user

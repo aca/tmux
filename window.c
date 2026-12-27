@@ -1892,6 +1892,10 @@ window_pane_set_event(struct window_pane *wp)
 		fatalx("out of memory");
 	wp->ictx = input_init(wp, &wp->palette);
 
+#ifdef ENABLE_DARWIN_KQUEUE
+	/* A respawned pane has a new descriptor. */
+	wp->read_state = PANE_DIRECT;
+#endif
 	bufferevent_enable(wp->event, EV_READ|EV_WRITE);
 }
 
