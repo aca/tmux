@@ -101,15 +101,11 @@ hooks_parse(struct hooks_data *hd, const char *value)
 
 /* Find the option holding a hook's commands. */
 static struct options_entry *
-hooks_find(const char *name, struct options *oo, struct cmd_find_state *fs)
+hooks_lookup(const char *name, struct cmd_find_state *fs)
 {
 	struct options_entry	*o;
+	struct options		*oo;
 
-	if (!cmd_find_valid_state(fs))
-		cmd_find_from_nothing(fs, 0);
-
-	if (oo != NULL)
-		return (options_get_only(oo, name));
 	if (fs->s == NULL)
 		oo = global_s_options;
 	else
@@ -120,6 +116,16 @@ hooks_find(const char *name, struct options *oo, struct cmd_find_state *fs)
 	if (o == NULL && fs->wl != NULL)
 		o = options_get(fs->wl->window->options, name);
 	return (o);
+}
+
+static struct options_entry *
+hooks_find(const char *name, struct options *oo, struct cmd_find_state *fs)
+{
+	if (!cmd_find_valid_state(fs))
+		cmd_find_from_nothing(fs, 0);
+	if (oo != NULL)
+		return (options_get_only(oo, name));
+	return (hooks_lookup(name, fs));
 }
 
 /* Insert commands for a hook. */
@@ -252,6 +258,27 @@ hooks_event_cb(const char *name, struct event_payload *ep,
 	item = cmdq_running(NULL);
 	if (item == NULL || (~cmdq_get_flags(item) & CMDQ_STATE_NOHOOKS))
 		hooks_insert_event(NULL, name, ep, NULL, 0);
+}
+
+/* Account for an empty hook without building a payload just for it. */
+int
+hooks_fire_empty(const char *name, struct cmd_find_state *fs)
+{
+	struct options_entry	*o;
+	struct cmdq_item	*item;
+
+	if (*name == '@' || !events_only_sink(name, hooks_event_cb))
+		return (0);
+	item = cmdq_running(NULL);
+	if (item != NULL && (cmdq_get_flags(item) & CMDQ_STATE_NOHOOKS))
+		return (1);
+	if (!cmd_find_valid_state(fs))
+		return (0);
+	o = hooks_lookup(name, fs);
+	if (o == NULL || options_array_first(o) != NULL)
+		return (0);
+	options_hook_fired(o);
+	return (1);
 }
 
 /* Add a hook event sink. */

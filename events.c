@@ -111,6 +111,19 @@ events_remove_sink(struct events_sink *es)
 	events_dead = es;
 }
 
+/* Is this callback the only listener for the event? */
+int
+events_only_sink(const char *name, events_cb cb)
+{
+	struct events_sink	*es, key = { .name = name };
+
+	es = RB_NFIND(events_sinks, &events_sinks, &key);
+	if (es == NULL || es->cb != cb || strcmp(es->name, name) != 0)
+		return (0);
+	es = RB_NEXT(events_sinks, &events_sinks, es);
+	return (es == NULL || strcmp(es->name, name) != 0);
+}
+
 /* Fire an event. */
 void
 events_fire(const char *name, struct event_payload *ep)
@@ -197,8 +210,10 @@ events_fire_pane(const char *name, struct window_pane *wp)
 	struct event_payload	*ep;
 	struct cmd_find_state	 fs;
 
-	ep = event_payload_create();
 	cmd_find_from_pane(&fs, wp, 0);
+	if (log_get_level() == 0 && hooks_fire_empty(name, &fs))
+		return;
+	ep = event_payload_create();
 	event_payload_set_target(ep, &fs);
 	event_payload_set_pane(ep, "pane", wp);
 	event_payload_set_window(ep, "window", wp->window);

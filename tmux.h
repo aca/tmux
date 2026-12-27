@@ -2999,6 +2999,7 @@ void	*event_payload_get_pointer(struct event_payload *, const char *);
 typedef void (*events_cb)(const char *, struct event_payload *, void *);
 struct events_sink *events_add_sink(const char *, events_cb, void *);
 void	 events_remove_sink(struct events_sink *);
+int	 events_only_sink(const char *, events_cb);
 void	 events_fire(const char *, struct event_payload *);
 void	 events_fire_client(const char *, struct client *);
 void	 events_fire_session(const char *, struct session *);
@@ -3020,6 +3021,7 @@ char	*format_trim_right(const char *, u_int);
 
 /* hooks.c */
 void	 hooks_add_event(const char *);
+int	 hooks_fire_empty(const char *, struct cmd_find_state *);
 int	 hooks_is_event(const char *);
 int	 hooks_valid_event_name(const char *);
 void	 hooks_build_events(void);
