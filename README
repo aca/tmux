@@ -43,7 +43,15 @@ Set ZIG to the compiler path if it is outside PATH. Pass --enable-zig to
 require Zig or --disable-zig to use C only. Run make check to test the
 Zig routines.
 
-Nix can provide the build dependencies in a temporary shell.
+On Linux (x86_64 or aarch64) and Apple silicon, the Nix flake builds
+this checkout with Zig SIMD enabled. Run these commands from the repository.
+
+	$ nix build              # Build ./result/bin/tmux
+	$ nix run . -- -V        # Print the version
+	$ nix flake check        # Build and run the Zig tests
+	$ nix develop            # Enter the development shell
+
+Without flakes, use the existing Nix shell.
 
 	$ nix-shell --run 'sh autogen.sh && ./configure && make && make check'
 

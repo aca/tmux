@@ -60,7 +60,19 @@ outside `PATH`. Pass `--enable-zig` to require Zig or `--disable-zig` to use
 C only. Run `make check` for the Zig tests and `make -C regress` for the
 tmux regression suite.
 
-With Nix, build from a checkout with the dependencies in a temporary shell.
+### Nix
+
+On Linux (x86_64 or aarch64) and Apple silicon, the flake builds this
+checkout with Zig SIMD enabled. Run these commands from the repository.
+
+~~~bash
+nix build              # Build ./result/bin/tmux
+nix run . -- -V        # Print the version
+nix flake check        # Build and run the Zig tests
+nix develop            # Enter the development shell
+~~~
+
+Without flakes, use the existing Nix shell.
 
 ~~~bash
 nix-shell --run 'sh autogen.sh && ./configure && make && make check'

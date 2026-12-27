@@ -24,6 +24,8 @@ etc/
 fuzz/*-fuzzer
 bench/logs/
 regress/logs/
+/result
+/result-*
 tags
 tmux
 tmux.1.*
