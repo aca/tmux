@@ -49,6 +49,8 @@ AC_PROG_CPP
 AC_PROG_EGREP
 AC_PROG_INSTALL
 AC_PROG_YACC
+m4_ifndef([PKG_PROG_PKG_CONFIG],
+	[m4_fatal([pkg.m4 not found. Install pkg-config or set ACLOCAL_PATH.])])
 PKG_PROG_PKG_CONFIG
 AC_USE_SYSTEM_EXTENSIONS
 
@@ -73,20 +75,40 @@ AC_ARG_ENABLE(
 )
 AM_CONDITIONAL(IS_OPTIMIZED, test "x$enable_optimizations" = xyes)
 
-# Optional SIMD routines for printable ASCII.
+# Use the Zig SIMD routines by default for native builds.
 AC_ARG_ENABLE(
 	zig,
-	AS_HELP_STRING(--enable-zig, build the ASCII fast paths with Zig),
+	AS_HELP_STRING(--disable-zig, disable Zig SIMD for printable ASCII),
 	,
-	enable_zig=no
+	enable_zig=auto
 )
 AC_ARG_VAR(ZIG, [Zig compiler])
 AC_ARG_VAR(ZIGFLAGS, [extra Zig compiler flags])
-if test "x$enable_zig" = xyes; then
+if test "x$enable_zig" = xauto && test "x$cross_compiling" = xyes; then
+	enable_zig=no
+fi
+if test "x$enable_zig" != xno; then
 	AC_PATH_PROG(ZIG, zig)
-	if test -z "$ZIG"; then
-		AC_MSG_ERROR([--enable-zig requires a Zig compiler])
+	if test -n "$ZIG" && test -x "$ZIG"; then
+		enable_zig=yes
+	elif test "x$enable_zig" = xyes || test -n "$ZIG"; then
+		AC_MSG_ERROR([--enable-zig requires a Zig compiler. Set ZIG or add zig to PATH.])
+	else
+		enable_zig=no
 	fi
+fi
+if test "x$enable_zig" = xyes; then
+	# Zig otherwise targets the running macOS version, which can be newer
+	# than the deployment target used by the C compiler.
+	case "$host_os" in
+		*darwin*)
+			if test -n "$MACOSX_DEPLOYMENT_TARGET" &&
+			    test -z "$ZIGFLAGS" &&
+			    test "x$cross_compiling" = xno; then
+				ZIGFLAGS="-target native-macos.$MACOSX_DEPLOYMENT_TARGET"
+			fi
+			;;
+	esac
 	AC_DEFINE(ENABLE_ZIG)
 fi
 AM_CONDITIONAL(ENABLE_ZIG, test "x$enable_zig" = xyes)

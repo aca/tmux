@@ -11,6 +11,15 @@ die()
     exit 1
 }
 
+# pkg-config and Automake may be installed under different prefixes.
+if pkg_config=$(command -v "${PKG_CONFIG:-pkg-config}") &&
+    pkg_config=$(realpath "$pkg_config" 2>/dev/null); then
+    pkg_aclocal=${pkg_config%/bin/*}/share/aclocal
+    if [ -f "$pkg_aclocal/pkg.m4" ]; then
+        export ACLOCAL_PATH="${ACLOCAL_PATH:+$ACLOCAL_PATH:}$pkg_aclocal"
+    fi
+fi
+
 mkdir -p etc
 aclocal || die "aclocal failed"
 automake --add-missing --force-missing --copy --foreign || die "automake failed"

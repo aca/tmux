@@ -1,6 +1,6 @@
 # Obvious program stuff.
 bin_PROGRAMS = tmux
-CLEANFILES = tmux.1.mdoc tmux.1.man cmd-parse.c
+CLEANFILES = tmux.1.mdoc tmux.1.man cmd-parse.c ascii-zig.$(OBJEXT)
 
 # Distribution tarball options.
 EXTRA_DIST = \
@@ -22,12 +22,14 @@ endif
 # Additional object files.
 LDADD = $(LIBOBJS)
 
+# Rebuild the callers when configure switches between Zig and C.
+grid.$(OBJEXT) screen-write.$(OBJEXT): Makefile
+
 # Zig only handles byte buffers. Keep the C compiler as the linker.
 if ENABLE_ZIG
 LDADD += ascii-zig.$(OBJEXT)
-CLEANFILES += ascii-zig.$(OBJEXT)
 
-ascii-zig.$(OBJEXT): $(srcdir)/ascii.zig
+ascii-zig.$(OBJEXT): $(srcdir)/ascii.zig Makefile
 	$(ZIG) build-obj -O ReleaseFast -fPIC -fno-compiler-rt -mcpu=baseline \
 		$(ZIGFLAGS) -femit-bin=$@ $(srcdir)/ascii.zig
 

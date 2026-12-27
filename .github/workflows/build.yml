@@ -61,10 +61,17 @@ jobs:
             make \
             ncurses \
             utf8proc \
-            pkg-config
+            pkg-config \
+            zig
 
       - name: build
         run: |
           sh autogen.sh
           ./configure --enable-images --enable-utf8proc ${{ matrix.configure }}
           ${{ matrix.make }} -j"$(getconf _NPROCESSORS_ONLN)"
+
+      - name: Check default Zig acceleration
+        if: runner.os == 'macOS'
+        run: |
+          test -s ascii-zig.o
+          ${{ matrix.make }} check

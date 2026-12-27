@@ -52,19 +52,26 @@ sh autogen.sh
 ./configure && make
 ~~~
 
-### Optional Zig acceleration
+### Zig SIMD acceleration
 
-The default build uses C. Add `--enable-zig` to `./configure` to use SIMD
-for scanning printable ASCII and writing compact grid cells. Set `ZIG` to
-the compiler path if `zig` is outside `PATH`. Use a clean build directory
-when switching between builds. Run `make check` for the Zig unit tests and
-`make -C regress` for the tmux regression suite.
+Native builds use Zig SIMD to scan printable ASCII and write compact grid
+cells when `zig` is available. Set `ZIG` to the compiler path if it is
+outside `PATH`. Pass `--enable-zig` to require Zig or `--disable-zig` to use
+C only. Run `make check` for the Zig tests and `make -C regress` for the
+tmux regression suite.
 
-### Optional epoll and kqueue support
+With Nix, build from a checkout with the dependencies in a temporary shell.
 
-Add `--enable-linux-epoll` on Linux or `--enable-darwin-kqueue` on macOS
-to `./configure`. Either option works with or without Zig. The server
-groups idle background PTYs behind one descriptor. Active panes on
+~~~bash
+nix-shell --run 'sh autogen.sh && ./configure && make && make check'
+~~~
+
+### Idle pane polling
+
+On Linux and macOS, the server groups idle background PTYs behind one
+descriptor by default. To turn this off at build time, pass
+`--disable-linux-epoll` on Linux or `--disable-darwin-kqueue` on macOS
+to `./configure`. Both work with or without Zig. Active panes on
 screen and panes producing continuous output stay on the direct libevent
 path. File and control client input keep their usual handling.
 

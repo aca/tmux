@@ -38,9 +38,14 @@ autoconf, automake and pkg-config:
 	$ ./configure && make
 	$ sudo make install
 
-The default build uses C. To use Zig for SIMD scanning and storage of
-printable ASCII, add --enable-zig to ./configure. Set ZIG to the compiler
-path if zig is outside PATH. Run make check to test the Zig routines.
+Native builds use Zig SIMD for printable ASCII when zig is available.
+Set ZIG to the compiler path if it is outside PATH. Pass --enable-zig to
+require Zig or --disable-zig to use C only. Run make check to test the
+Zig routines.
+
+Nix can provide the build dependencies in a temporary shell.
+
+	$ nix-shell --run 'sh autogen.sh && ./configure && make && make check'
 
 By default, tmux groups idle background panes on one descriptor using epoll
 on Linux and kqueue on macOS. Both work with or without Zig. To disable
