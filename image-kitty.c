@@ -1325,7 +1325,7 @@ kitty_delete_images(struct kitty_state *ks, struct screen_write_ctx *ctx)
 		free(map);
 	}
 	if (ctx->wp != NULL)
-		ctx->wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(ctx->wp, PANE_REDRAW);
 }
 
 /* Decode and append one base64-encoded Kitty payload chunk. */

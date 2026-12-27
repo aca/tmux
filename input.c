@@ -1089,10 +1089,9 @@ input_parse_buffer(struct window_pane *wp, const u_char *buf, size_t len)
 	wp->output_generation++;
 	window_update_activity(wp->window);
 	if (~wp->flags & PANE_ACTIVITY) {
-		wp->flags |= PANE_ACTIVITY;
+		server_client_queue_pane(wp, PANE_ACTIVITY|PANE_CHANGED);
 		events_fire_pane("pane-activity", wp);
 	}
-	wp->flags |= PANE_CHANGED;
 
 	/* Flag new input while in a mode. */
 	if (!TAILQ_EMPTY(&wp->modes))
@@ -3217,7 +3216,7 @@ input_exit_rename(struct input_ctx *ictx)
 		if (!options_get_number(w->options, "automatic-rename"))
 			window_set_name(w, "", CLEAN_UNTRUSTED);
 		else if (w->active != NULL)
-			w->active->flags |= PANE_CHANGED;
+			server_client_queue_pane(w->active, PANE_CHANGED);
 	} else {
 		options_set_number(w->options, "automatic-rename", 0);
 		window_set_name(w, ictx->input_buf, CLEAN_UNTRUSTED);
@@ -3535,7 +3534,7 @@ input_osc_10(struct input_ctx *ictx, const char *p)
 	if (ictx->palette != NULL) {
 		ictx->palette->fg = c;
 		if (wp != NULL)
-			wp->flags |= PANE_STYLECHANGED;
+			server_client_queue_pane(wp, PANE_STYLECHANGED);
 		screen_write_fullredraw(&ictx->ctx);
 	}
 }
@@ -3551,7 +3550,7 @@ input_osc_110(struct input_ctx *ictx, const char *p)
 	if (ictx->palette != NULL) {
 		ictx->palette->fg = 8;
 		if (wp != NULL)
-			wp->flags |= PANE_STYLECHANGED;
+			server_client_queue_pane(wp, PANE_STYLECHANGED);
 		screen_write_fullredraw(&ictx->ctx);
 	}
 }
@@ -3578,7 +3577,8 @@ input_osc_11(struct input_ctx *ictx, const char *p)
 	if (ictx->palette != NULL) {
 		ictx->palette->bg = c;
 		if (wp != NULL)
-			wp->flags |= (PANE_STYLECHANGED|PANE_THEMECHANGED);
+			server_client_queue_pane(wp,
+			    PANE_STYLECHANGED|PANE_THEMECHANGED);
 		screen_write_fullredraw(&ictx->ctx);
 	}
 }
@@ -3594,7 +3594,8 @@ input_osc_111(struct input_ctx *ictx, const char *p)
 	if (ictx->palette != NULL) {
 		ictx->palette->bg = 8;
 		if (wp != NULL)
-			wp->flags |= (PANE_STYLECHANGED|PANE_THEMECHANGED);
+			server_client_queue_pane(wp,
+			    PANE_STYLECHANGED|PANE_THEMECHANGED);
 		screen_write_fullredraw(&ictx->ctx);
 	}
 }

@@ -966,7 +966,7 @@ window_panes_draw_screen(struct window_mode_entry *wme)
 	}
 	screen_write_stop(&ctx);
 
-	data->wp->flags |= PANE_REDRAW;
+	server_client_queue_pane(data->wp, PANE_REDRAW);
 }
 
 static void

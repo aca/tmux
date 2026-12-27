@@ -1453,6 +1453,7 @@ struct window_pane {
 #define PANE_UTMP 0x800000
 #define PANE_SYNCSEEN 0x1000000
 #define PANE_VISIBLE 0x2000000
+#define PANE_DIRTY 0x4000000
 
 	u_int		 visible_scenes;
 	uint64_t	 visible_scene_generation;
@@ -1548,6 +1549,7 @@ struct window_pane {
 	struct visible_ranges r;
 
 	TAILQ_ENTRY(window_pane) entry;  /* link in list of all panes */
+	TAILQ_ENTRY(window_pane) dirty_entry;
 	TAILQ_ENTRY(window_pane) sentry; /* link in list of last visited */
         TAILQ_ENTRY(window_pane) zentry; /* z-index link in list of all panes */
 	RB_ENTRY(window_pane) tree_entry;
@@ -1631,10 +1633,13 @@ struct window {
 #define WINDOW_WASZOOMED 0x10
 #define WINDOW_RESIZE 0x20
 #define WINDOW_UPDATEPOINTER 0x40
+#define WINDOW_DIRTY 0x80
+#define WINDOW_REDRAWPANES 0x100
 #define WINDOW_ALERTFLAGS (WINDOW_BELL|WINDOW_ACTIVITY|WINDOW_SILENCE)
 
 	int			 alerts_queued;
 	TAILQ_ENTRY(window)	 alerts_entry;
+	TAILQ_ENTRY(window)	 dirty_entry;
 
 	struct options		*options;
 
@@ -3559,6 +3564,10 @@ void	 server_client_suspend(struct client *);
 void	 server_client_detach(struct client *, enum msgtype);
 void	 server_client_exec(struct client *, const char *);
 int	 server_client_loop(void);
+void	 server_client_queue_window(struct window *, int);
+void	 server_client_unqueue_window(struct window *);
+void	 server_client_queue_pane(struct window_pane *, int);
+void	 server_client_unqueue_pane(struct window_pane *);
 const char *server_client_get_cwd(struct client *, struct session *);
 void	 server_client_set_flags(struct client *, const char *);
 void	 server_client_size_changed(struct client *, u_int, u_int);

@@ -423,7 +423,7 @@ server_destroy_pane(struct window_pane *wp, int notify)
 		}
 		wp->base.mode &= ~MODE_CURSOR;
 
-		wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(wp, PANE_REDRAW);
 		window_pane_wait_finish(wp);
 		return;
 	}

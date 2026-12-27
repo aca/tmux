@@ -1050,7 +1050,8 @@ redraw_scene_add_visible(struct redraw_scene *scene, struct window_pane *wp,
 	    scene->visible_npanes + 1, sizeof *scene->visible_panes);
 	scene->visible_panes[scene->visible_npanes++] = wp;
 	window_pane_add_ref(wp, __func__);
-	wp->visible_scenes++;
+	if (wp->visible_scenes++ == 0)
+		server_client_queue_pane(wp, 0);
 }
 
 /* Build a client's scene. */
@@ -1141,7 +1142,8 @@ redraw_free_scene(struct client *c)
 
 	for (i = 0; i < scene->visible_npanes; i++) {
 		wp = scene->visible_panes[i];
-		wp->visible_scenes--;
+		if (--wp->visible_scenes == 0)
+			server_client_queue_pane(wp, 0);
 		window_pane_remove_ref(wp, __func__);
 	}
 	free(scene->visible_panes);
@@ -1177,7 +1179,7 @@ redraw_invalidate_scene(struct window *w)
 	static uint64_t	next_generation;
 
 	w->redraw_scene_generation = ++next_generation;
-	w->flags |= WINDOW_UPDATEPOINTER;
+	server_client_queue_window(w, WINDOW_UPDATEPOINTER);
 }
 
 /* Free all pending damage for a window. */
@@ -1278,6 +1280,8 @@ redraw_apply_window_damage(struct window *w, u_int x, u_int y, u_int sx,
 	rd->sx = sx;
 	rd->sy = sy;
 	rd->flags = flags;
+	if (TAILQ_EMPTY(&w->damage))
+		server_client_queue_window(w, 0);
 	TAILQ_INSERT_TAIL(&w->damage, rd, entry);
 	if (++w->damage_count > REDRAW_DAMAGE_MAX)
 		redraw_collapse_damage(w);
@@ -1295,6 +1299,7 @@ void
 redraw_damage_scroll(struct window *w, u_int x, u_int y, u_int sx, u_int sy)
 {
 	if (!w->scroll_pending) {
+		server_client_queue_window(w, 0);
 		w->scroll_generation++;
 		w->scroll_pending = 1;
 	}

@@ -190,7 +190,7 @@ screen_write_set_client_cb(struct tty_ctx *ttyctx, struct client *c)
 		 */
 		log_debug("%s: adding %%%u to deferred redraw", __func__,
 		    wp->id);
-		wp->flags |= (PANE_REDRAW|PANE_REDRAWSCROLLBAR);
+		server_client_queue_pane(wp, PANE_REDRAW|PANE_REDRAWSCROLLBAR);
 		return (-1);
 	}
 
@@ -2570,7 +2570,7 @@ screen_write_collect_flush_scrolled(struct screen_write_ctx *ctx)
 		return 0;
 	}
 	if (wp != NULL && window_pane_scrollbar_overlay_visible(wp)) {
-		wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(wp, PANE_REDRAW);
 		return 0;
 	}
 

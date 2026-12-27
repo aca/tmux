@@ -589,8 +589,8 @@ cmd_display_popup_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		options_set_string(new_wp->options, "window-active-style", 0,
 		    "%s", style);
-		new_wp->flags |= (PANE_REDRAW|PANE_STYLECHANGED|
-		    PANE_THEMECHANGED);
+		server_client_queue_pane(new_wp,
+		    PANE_REDRAW|PANE_STYLECHANGED|PANE_THEMECHANGED);
 	}
 	if (border_style != NULL) {
 		if (options_set_string(new_wp->options, "pane-border-style", 0,

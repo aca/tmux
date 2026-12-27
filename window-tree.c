@@ -1257,7 +1257,7 @@ window_tree_update(struct window_mode_entry *wme)
 
 	mode_tree_build(data->data);
 	mode_tree_draw(data->data);
-	data->wp->flags |= PANE_REDRAW;
+	server_client_queue_pane(data->wp, PANE_REDRAW);
 }
 
 static char *
@@ -1324,7 +1324,7 @@ window_tree_command_done(__unused struct cmdq_item *item, void *modedata)
 	if (!data->dead) {
 		mode_tree_build(data->data);
 		mode_tree_draw(data->data);
-		data->wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(data->wp, PANE_REDRAW);
 	}
 	window_tree_destroy(data);
 	return (CMD_RETURN_NORMAL);
@@ -1477,7 +1477,7 @@ window_tree_create_done(__unused struct cmdq_item *item, void *arg)
 				mode_tree_collapse_current(data->data);
 		}
 		mode_tree_draw(data->data);
-		data->wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(data->wp, PANE_REDRAW);
 	}
 	window_tree_destroy(data);
 	free(create);
@@ -1835,6 +1835,6 @@ again:
 		window_pane_reset_mode(wp);
 	else {
 		mode_tree_draw(data->data);
-		wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(wp, PANE_REDRAW);
 	}
 }

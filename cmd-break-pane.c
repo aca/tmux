@@ -166,7 +166,7 @@ cmd_break_pane_exec(struct cmd *self, struct cmdq_item *item)
 	w = wp->window = window_create(w->sx, w->sy, w->xpixel, w->ypixel);
 	window_add_ref(w, __func__);
 	options_set_parent(wp->options, w->options);
-	wp->flags |= (PANE_STYLECHANGED|PANE_THEMECHANGED);
+	server_client_queue_pane(wp, PANE_STYLECHANGED|PANE_THEMECHANGED);
 	TAILQ_INSERT_HEAD(&w->panes, wp, entry);
 	TAILQ_INSERT_HEAD(&w->z_index, wp, zentry);
 	w->active = wp;
@@ -191,7 +191,7 @@ cmd_break_pane_exec(struct cmd *self, struct cmdq_item *item)
 		memcpy(&wp->layout_cell->g, &floating, sizeof floating);
 		layout_fix_panes(w, NULL);
 	}
-	wp->flags |= PANE_CHANGED;
+	server_client_queue_pane(wp, PANE_CHANGED);
 	colour_palette_from_option(&wp->palette, wp->options);
 
 	window_remove_ref(w, __func__);

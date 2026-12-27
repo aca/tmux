@@ -508,7 +508,7 @@ window_switch_set_input(struct window_mode_entry *wme, struct evbuffer *buffer)
 	window_switch_build(data);
 	window_switch_set_current(data, 0);
 	window_switch_draw_screen(wme);
-	wme->wp->flags |= PANE_REDRAW;
+	server_client_queue_pane(wme->wp, PANE_REDRAW);
 }
 
 static void
@@ -659,7 +659,7 @@ window_switch_key(struct window_mode_entry *wme, struct client *c,
 			    screen_size_x(&data->screen), &redraw);
 			if (redraw || result == PROMPT_KEY_HANDLED) {
 				window_switch_draw_screen(wme);
-				wp->flags |= PANE_REDRAW;
+				server_client_queue_pane(wp, PANE_REDRAW);
 			}
 			return;
 		}
@@ -716,7 +716,7 @@ window_switch_key(struct window_mode_entry *wme, struct client *c,
 		result = prompt_key(data->prompt, key, &redraw);
 		if (redraw) {
 			window_switch_draw_screen(wme);
-			wp->flags |= PANE_REDRAW;
+			server_client_queue_pane(wp, PANE_REDRAW);
 		}
 		if (result == PROMPT_KEY_HANDLED ||
 		    result == PROMPT_KEY_NOT_HANDLED)
@@ -764,5 +764,5 @@ window_switch_key(struct window_mode_entry *wme, struct client *c,
 
 moved:
 	window_switch_draw_screen(wme);
-	wp->flags |= PANE_REDRAW;
+	server_client_queue_pane(wp, PANE_REDRAW);
 }

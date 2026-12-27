@@ -1418,7 +1418,8 @@ options_push_changes(struct options *oo, const char *name)
 			if (w->active == NULL)
 				continue;
 			if (options_get_number(w->options, name))
-				w->active->flags |= PANE_CHANGED;
+				server_client_queue_pane(w->active,
+				    PANE_CHANGED);
 		}
 	}
 	if (strcmp(name, "cursor-colour") == 0 ||
@@ -1488,11 +1489,12 @@ options_push_changes(struct options *oo, const char *name)
 	if (strcmp(name, "window-style") == 0 ||
 	    strcmp(name, "window-active-style") == 0) {
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes)
-			wp->flags |= (PANE_STYLECHANGED|PANE_THEMECHANGED);
+			server_client_queue_pane(wp,
+			    PANE_STYLECHANGED|PANE_THEMECHANGED);
 	}
 	if (*name == '@') {
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes)
-			wp->flags |= PANE_STYLECHANGED;
+			server_client_queue_pane(wp, PANE_STYLECHANGED);
 	}
 	if (strcmp(name, "pane-colours") == 0) {
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes)

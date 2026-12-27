@@ -37,6 +37,8 @@ name_time_callback(__unused int fd, __unused short events, void *arg)
 
 	/* The event loop will call check_window_name for us on the way out. */
 	log_debug("@%u name timer expired", w->id);
+	if (w->active != NULL)
+		server_client_queue_pane(w->active, 0);
 }
 
 static int

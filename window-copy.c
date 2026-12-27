@@ -3440,7 +3440,7 @@ window_copy_refresh_timer(__unused int fd, __unused short events, void *arg)
 		    data->cy == screen_size_y(&data->screen) - 1);
 
 		/* Defer terminal output to the scheduled pane redraw. */
-		wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(wp, PANE_REDRAW);
 		window_copy_do_refresh(wme, follow);
 		window_copy_redraw_screen(wme);
 		wp->flags &= ~PANE_UNSEENCHANGES;
@@ -6154,7 +6154,7 @@ window_copy_redraw_lines(struct window_mode_entry *wme, u_int py, u_int ny)
 	screen_write_stop(&ctx);
 
 	if (data->line_width != 0)
-		wp->flags |= (PANE_REDRAW|PANE_REDRAWSCROLLBAR);
+		server_client_queue_pane(wp, PANE_REDRAW|PANE_REDRAWSCROLLBAR);
 	else
 		window_pane_scrollbar_redraw(wp);
 }
@@ -7626,7 +7626,7 @@ window_copy_scroll_up(struct window_mode_entry *wme, u_int ny)
 		    window_copy_cursor_offset(wme, data->cx),
 		    data->cy, 0);
 		screen_write_stop(&ctx);
-		wp->flags |= (PANE_REDRAW|PANE_REDRAWSCROLLBAR);
+		server_client_queue_pane(wp, PANE_REDRAW|PANE_REDRAWSCROLLBAR);
 		return;
 	}
 
@@ -7700,7 +7700,7 @@ window_copy_scroll_down(struct window_mode_entry *wme, u_int ny)
 		    window_copy_cursor_offset(wme, data->cx),
 		    data->cy, 0);
 		screen_write_stop(&ctx);
-		wp->flags |= (PANE_REDRAW|PANE_REDRAWSCROLLBAR);
+		server_client_queue_pane(wp, PANE_REDRAW|PANE_REDRAWSCROLLBAR);
 		return;
 	}
 

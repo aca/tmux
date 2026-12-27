@@ -518,7 +518,7 @@ session_set_current(struct session *s, struct winlink *wl)
 	winlink_stack_remove(&s->lastw, wl);
 	winlink_stack_push(&s->lastw, s->curw);
 	s->curw = wl;
-	wl->window->flags |= WINDOW_UPDATEPOINTER;
+	server_client_queue_window(wl->window, WINDOW_UPDATEPOINTER);
 	if (options_get_number(global_options, "focus-events")) {
 		if (old != NULL)
 			window_update_focus(old->window);
@@ -804,7 +804,7 @@ session_theme_changed(struct session *s)
 	if (s != NULL) {
 		RB_FOREACH(wl, winlinks, &s->windows) {
 			TAILQ_FOREACH(wp, &wl->window->panes, entry)
-			    wp->flags |= PANE_THEMECHANGED;
+				server_client_queue_pane(wp, PANE_THEMECHANGED);
 		}
 	}
 }

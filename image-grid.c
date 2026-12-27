@@ -650,7 +650,7 @@ image_clear(struct screen_write_ctx *ctx, u_int id)
 	if (ctx->s->saved_grid != NULL)
 		image_grid_clear(ctx->s->saved_grid, id);
 	if (ctx->wp != NULL)
-		ctx->wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(ctx->wp, PANE_REDRAW);
 }
 
 /* Remove every placement for an image. */

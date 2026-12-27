@@ -31,8 +31,7 @@
 
 static void	server_client_free(int, short, void *);
 static void	server_client_check_pane_resize(struct window_pane *);
-static void	server_client_check_pane_buffer(struct window_pane *);
-static void	server_client_check_window_resize(struct window *);
+static void	server_client_check_pane_buffer(struct window_pane *, int);
 static key_code	server_client_check_mouse(struct client *, struct key_event *);
 static void	server_client_repeat_timer(int, short, void *);
 static void	server_client_click_timer(int, short, void *);
@@ -450,7 +449,8 @@ server_client_set_session(struct client *c, struct session *s)
 		 * cached scene because the session's current window is already set.
 		 */
 		if (old != s || !redraw_client_has_window(c, s->curw->window)) {
-			s->curw->window->flags |= WINDOW_UPDATEPOINTER;
+			server_client_queue_window(s->curw->window,
+			    WINDOW_UPDATEPOINTER);
 			server_redraw_client(c);
 		}
 	}
@@ -2344,35 +2344,96 @@ server_client_handle_key_after(struct client *c, struct key_event *event,
 	return (server_client_handle_key0(c, event, after, next, 0));
 }
 
+/*
+ * Queue work once per server loop. Use these helpers to set redraw, style,
+ * theme and activity flags. A zero mask schedules a check without setting
+ * flags (for example, when a resize timer expires).
+ */
+static TAILQ_HEAD(, window) dirty_windows =
+    TAILQ_HEAD_INITIALIZER(dirty_windows);
+static struct window_panes dirty_panes = TAILQ_HEAD_INITIALIZER(dirty_panes);
+
+void
+server_client_queue_window(struct window *w, int flags)
+{
+	w->flags |= flags;
+	if (~w->flags & WINDOW_DIRTY) {
+		w->flags |= WINDOW_DIRTY;
+		TAILQ_INSERT_TAIL(&dirty_windows, w, dirty_entry);
+	}
+}
+
+void
+server_client_unqueue_window(struct window *w)
+{
+	if (w->flags & WINDOW_DIRTY) {
+		TAILQ_REMOVE(&dirty_windows, w, dirty_entry);
+		w->flags &= ~WINDOW_DIRTY;
+	}
+}
+
+void
+server_client_queue_pane(struct window_pane *wp, int flags)
+{
+	if (wp->flags & PANE_DESTROYED)
+		return;
+	wp->flags |= flags;
+	if (~wp->flags & PANE_DIRTY) {
+		wp->flags |= PANE_DIRTY;
+		TAILQ_INSERT_TAIL(&dirty_panes, wp, dirty_entry);
+	}
+
+	/* A pane may have moved to another window while queued. */
+	if (wp->flags & (PANE_REDRAW|PANE_REDRAWSCROLLBAR))
+		server_client_queue_window(wp->window, WINDOW_REDRAWPANES);
+}
+
+void
+server_client_unqueue_pane(struct window_pane *wp)
+{
+	if (wp->flags & PANE_DIRTY) {
+		TAILQ_REMOVE(&dirty_panes, wp, dirty_entry);
+		wp->flags &= ~PANE_DIRTY;
+	}
+}
+
 /* Client functions that need to happen every loop. */
 int
 server_client_loop(void)
 {
 	struct client			*c;
+	struct session			*s;
 	struct window			*w;
-	struct window_pane		*wp;
+	struct window_pane		*wp, *wp1;
 	struct window_mode_entry	*wme;
-	int				 changed = 0;
+	int				 changed = 0, control = 0;
+	static int			 had_control;
 
-	/* Check for window resize. This is done before redrawing. */
-	RB_FOREACH(w, windows, &windows)
-		server_client_check_window_resize(w);
+	/* Only a current window in an attached session can resize. */
+	TAILQ_FOREACH(c, &clients, entry) {
+		s = c->session;
+		if (s == NULL || s->attached == 0 || s->curw == NULL)
+			continue;
+		w = s->curw->window;
+		if (w->flags & WINDOW_RESIZE)
+			resize_window(w, w->new_sx, w->new_sy, w->new_xpixel,
+			    w->new_ypixel);
+	}
 
 	/* Notify modes that pane styles may have changed. */
-	RB_FOREACH(w, windows, &windows) {
-		TAILQ_FOREACH(wp, &w->panes, entry) {
-			if (wp->flags & PANE_STYLECHANGED) {
-				wme = TAILQ_FIRST(&wp->modes);
-				if (wme != NULL &&
-				    wme->mode->style_changed != NULL)
-					wme->mode->style_changed(wme);
-			}
-		}
+	TAILQ_FOREACH(wp, &dirty_panes, dirty_entry) {
+		if (~wp->flags & PANE_STYLECHANGED)
+			continue;
+		wme = TAILQ_FIRST(&wp->modes);
+		if (wme != NULL && wme->mode->style_changed != NULL)
+			wme->mode->style_changed(wme);
 	}
 
 	/* Check clients. */
 	TAILQ_FOREACH(c, &clients, entry) {
 		server_client_check_exit(c, 0);
+		if (c->session != NULL && (c->flags & CLIENT_CONTROL))
+			control = 1;
 		if (c->session != NULL && c->session->curw != NULL) {
 			server_client_check_modes(c);
 			server_client_check_redraw(c);
@@ -2382,53 +2443,50 @@ server_client_loop(void)
 	}
 
 	/*
-	 * Clear window redraw state after processing all clients. Deferred
-	 * redraws are preserved in client flags.
+	 * A control client's output buffer can block or unblock any pane.
+	 * Recheck all buffers once more when the last control client leaves.
 	 */
-	RB_FOREACH(w, windows, &windows) {
-		w->flags &= ~WINDOW_UPDATEPOINTER;
-		TAILQ_FOREACH(wp, &w->panes, entry) {
-			if (wp->fd != -1) {
-				server_client_check_pane_resize(wp);
-				server_client_check_pane_buffer(wp);
-			}
-			wp->flags &= ~(PANE_REDRAW|PANE_REDRAWSCROLLBAR|
-			    PANE_ACTIVITY);
+	if (control || had_control) {
+		RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
+			if (wp->fd != -1 && (~wp->flags & PANE_DIRTY))
+				server_client_check_pane_buffer(wp, control);
 		}
-		redraw_free_damage(w);
+	}
+	had_control = control;
 
-		check_window_name(w);
+	/* Clear redraw state only after all clients have seen it. */
+	while ((w = TAILQ_FIRST(&dirty_windows)) != NULL) {
+		server_client_unqueue_window(w);
+		w->flags &= ~(WINDOW_UPDATEPOINTER|WINDOW_REDRAWPANES);
+		redraw_free_damage(w);
+	}
+	TAILQ_FOREACH(wp, &dirty_panes, dirty_entry) {
+		if (wp->fd != -1) {
+			server_client_check_pane_resize(wp);
+			server_client_check_pane_buffer(wp, control);
+		}
+		wp->flags &= ~(PANE_REDRAW|PANE_REDRAWSCROLLBAR);
+		if ((wp->flags & PANE_CHANGED) && wp == wp->window->active)
+			check_window_name(wp->window);
 	}
 
 	/* Send theme updates and check pane visibility. */
-	RB_FOREACH(w, windows, &windows) {
-		TAILQ_FOREACH(wp, &w->panes, entry) {
-			window_pane_send_theme_update(wp);
-			if (window_pane_update_visible(wp))
-				changed = 1;
+	TAILQ_FOREACH_SAFE(wp, &dirty_panes, dirty_entry, wp1) {
+		window_pane_send_theme_update(wp);
+		if (window_pane_update_visible(wp))
+			changed = 1;
+#ifdef ENABLE_PANE_POLL
+		/* Recheck background PTYs after a burst. */
+		if ((wp->flags & PANE_ACTIVITY) && wp->fd != -1 &&
+		    (wp->visible_scenes == 0 || wp != wp->window->active)) {
+			wp->flags &= ~PANE_ACTIVITY;
+			continue;
 		}
+#endif
+		wp->flags &= ~PANE_ACTIVITY;
+		server_client_unqueue_pane(wp);
 	}
 	return (changed);
-}
-
-/* Check if window needs to be resized. */
-static void
-server_client_check_window_resize(struct window *w)
-{
-	struct winlink	*wl;
-
-	if (~w->flags & WINDOW_RESIZE)
-		return;
-
-	TAILQ_FOREACH(wl, &w->winlinks, wentry) {
-		if (wl->session->attached != 0 && wl->session->curw == wl)
-			break;
-	}
-	if (wl == NULL)
-		return;
-
-	log_debug("%s: resizing window @%u", __func__, w->id);
-	resize_window(w, w->new_sx, w->new_sy, w->new_xpixel, w->new_ypixel);
 }
 
 /* Resize timer event. */
@@ -2439,6 +2497,8 @@ server_client_resize_timer(__unused int fd, __unused short events, void *data)
 
 	log_debug("%s: %%%u resize timer expired", __func__, wp->id);
 	evtimer_del(&wp->resize_timer);
+	if (!TAILQ_EMPTY(&wp->resize_queue))
+		server_client_queue_pane(wp, 0);
 }
 
 /* Check if pane should be resized. */
@@ -2504,14 +2564,13 @@ server_client_check_pane_resize(struct window_pane *wp)
 
 /* Check pane buffer size. */
 static void
-server_client_check_pane_buffer(struct window_pane *wp)
+server_client_check_pane_buffer(struct window_pane *wp, int control)
 {
 	struct evbuffer			*evb = wp->event->input;
 	size_t				 minimum;
 	struct client			*c;
 	struct window_pane_offset	*wpo;
-	int				 off = 1, flag;
-	u_int				 attached_clients = 0;
+	int				 off = control, flag;
 	size_t				 new_size;
 
 	/*
@@ -2521,33 +2580,30 @@ server_client_check_pane_buffer(struct window_pane *wp)
 	minimum = wp->offset.used;
 	if (wp->pipe_fd != -1 && wp->pipe_offset.used < minimum)
 		minimum = wp->pipe_offset.used;
-	TAILQ_FOREACH(c, &clients, entry) {
-		if (c->session == NULL)
-			continue;
-		attached_clients++;
-
-		if (~c->flags & CLIENT_CONTROL) {
-			off = 0;
-			continue;
-		}
-		wpo = control_pane_offset(c, wp, &flag);
-		if (wpo == NULL) {
+	if (control) {
+		TAILQ_FOREACH(c, &clients, entry) {
+			if (c->session == NULL)
+				continue;
+			if (~c->flags & CLIENT_CONTROL) {
+				off = 0;
+				continue;
+			}
+			wpo = control_pane_offset(c, wp, &flag);
 			if (!flag)
 				off = 0;
-			continue;
+			if (wpo == NULL)
+				continue;
+			if (log_get_level() > 0) {
+				window_pane_get_new_data(wp, wpo, &new_size);
+				log_debug("%s: %s has %zu bytes used and %zu "
+				    "left for %%%u", __func__, c->name,
+				    wpo->used - wp->base_offset, new_size,
+				    wp->id);
+			}
+			if (wpo->used < minimum)
+				minimum = wpo->used;
 		}
-		if (!flag)
-			off = 0;
-
-		window_pane_get_new_data(wp, wpo, &new_size);
-		log_debug("%s: %s has %zu bytes used and %zu left for %%%u",
-		    __func__, c->name, wpo->used - wp->base_offset, new_size,
-		    wp->id);
-		if (wpo->used < minimum)
-			minimum = wpo->used;
 	}
-	if (attached_clients == 0)
-		off = 0;
 	minimum -= wp->base_offset;
 	if (minimum == 0)
 		goto out;
@@ -2963,25 +3019,6 @@ server_client_check_modes(struct client *c)
 	}
 }
 
-/* Check if any panes need to be redrawn. */
-static int
-server_client_any_pane_redraw(struct client *c)
-{
-	struct session		*s = c->session;
-	struct window		*w = s->curw->window;
-	struct window_pane	*wp;
-
-	if (c->flags & CLIENT_REDRAWWINDOW)
-		return (1);
-	if (!TAILQ_EMPTY(&w->damage))
-		return (1);
-	TAILQ_FOREACH(wp, &w->panes, entry) {
-		if (wp->flags & (PANE_REDRAW|PANE_REDRAWSCROLLBAR))
-			return (1);
-	}
-	return (0);
-}
-
 /* Check for client redraws. */
 static void
 server_client_check_redraw(struct client *c)
@@ -2990,7 +3027,7 @@ server_client_check_redraw(struct client *c)
 	struct tty		*tty = &c->tty;
 	struct window		*w = s->curw->window;
 	struct window_pane	*wp;
-	int			 needed, tflags, mode = tty->mode;
+	int			 tflags, mode = tty->mode;
 	int			 damaged = !TAILQ_EMPTY(&w->damage);
 	struct timeval		 tv = { .tv_usec = 1000 };
 	static struct event	 ev;
@@ -3007,12 +3044,8 @@ server_client_check_redraw(struct client *c)
 	}
 
 	/* Work out if a redraw is actually needed. */
-	needed = 0;
-	if (c->flags & (CLIENT_ALLREDRAWFLAGS|CLIENT_REDRAWSCROLLBARS))
-		needed = 1;
-	else if (server_client_any_pane_redraw(c))
-		needed = 1;
-	if (!needed) {
+	if (!(c->flags & (CLIENT_ALLREDRAWFLAGS|CLIENT_REDRAWSCROLLBARS)) &&
+	    !damaged && (~w->flags & WINDOW_REDRAWPANES)) {
 		c->flags &= ~CLIENT_STATUSFORCE;
 		return;
 	}

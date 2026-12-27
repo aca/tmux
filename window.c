@@ -479,6 +479,7 @@ window_destroy(struct window *w)
 
 	menu_destroy(w);
 	window_destroy_panes(w);
+	server_client_unqueue_window(w);
 	redraw_free_damage(w);
 
 	if (event_initialized(&w->name_event))
@@ -791,7 +792,11 @@ window_set_active_pane(struct window *w, struct window_pane *wp, int notify)
 
 	w->active = wp;
 	w->active->active_point = next_active_point++;
-	w->active->flags |= PANE_CHANGED;
+	server_client_queue_pane(w->active, PANE_CHANGED);
+#ifdef ENABLE_PANE_POLL
+	if (lastwp != NULL)
+		server_client_queue_pane(lastwp, 0);
+#endif
 
 	if (options_get_number(global_options, "focus-events")) {
 		window_pane_update_focus(lastwp);
@@ -849,19 +854,20 @@ window_redraw_active_switch(struct window *w, struct window_pane *wp, int raise)
 		gc1 = &wp->cached_gc;
 		gc2 = &wp->cached_active_gc;
 		if (!grid_cells_look_equal(gc1, gc2))
-			wp->flags |= PANE_REDRAW;
+			server_client_queue_pane(wp, PANE_REDRAW);
 		else if (wp->cached_dim != wp->cached_active_dim)
-			wp->flags |= PANE_REDRAW;
+			server_client_queue_pane(wp, PANE_REDRAW);
 		else {
 			c1 = window_pane_get_palette(wp, gc1->fg);
 			c2 = window_pane_get_palette(wp, gc2->fg);
 			if (c1 != c2)
-				wp->flags |= PANE_REDRAW;
+				server_client_queue_pane(wp, PANE_REDRAW);
 			else {
 				c1 = window_pane_get_palette(wp, gc1->bg);
 				c2 = window_pane_get_palette(wp, gc2->bg);
 				if (c1 != c2)
-					wp->flags |= PANE_REDRAW;
+					server_client_queue_pane(wp,
+					    PANE_REDRAW);
 			}
 		}
 		if (wp == w->active)
@@ -1103,7 +1109,7 @@ window_lower_pane(struct window_pane *wp)
 		TAILQ_INSERT_TAIL(&w->z_index, wp, zentry);
 	else
 		TAILQ_INSERT_BEFORE(wp1, wp, zentry);
-	wp->flags |= PANE_REDRAW;
+	server_client_queue_pane(wp, PANE_REDRAW);
 	redraw_invalidate_scene(w);
 }
 
@@ -1377,7 +1383,7 @@ window_lost_pane(struct window *w, struct window_pane *wp)
 		}
 		if (w->active != NULL) {
 			window_pane_stack_remove(&w->last_panes, w->active);
-			w->active->flags |= PANE_CHANGED;
+			server_client_queue_pane(w->active, PANE_CHANGED);
 			window_fire_pane_changed(w, w->active, wp);
 			window_update_focus(w);
 		}
@@ -1610,10 +1616,17 @@ window_pane_create(struct window *w, u_int sx, u_int sy, u_int hlimit)
 	wp->references = 1;
 	wp->window = w;
 	wp->options = options_create(w->options);
-	wp->flags = PANE_STYLECHANGED;
+	server_client_queue_pane(wp, PANE_STYLECHANGED);
 	wp->cmd_status = -1;
 
 	wp->id = next_window_pane_id++;
+#ifdef ENABLE_PANE_POLL
+	/* A single pane stays on libevent until there is a second pane. */
+	if (!RB_EMPTY(&all_window_panes) &&
+	    RB_MIN(window_pane_tree, &all_window_panes) ==
+	    RB_MAX(window_pane_tree, &all_window_panes))
+		server_client_queue_pane(RB_ROOT(&all_window_panes), 0);
+#endif
 	RB_INSERT(window_pane_tree, &all_window_panes, wp);
 
 	wp->fd = -1;
@@ -1718,17 +1731,17 @@ window_pane_scrollbar_redraw(struct window_pane *wp)
 	if (!window_pane_scrollbar_visible(wp))
 		return;
 	if (window_pane_scrollbar_overlay_visible(wp)) {
-		wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(wp, PANE_REDRAW);
 		return;
 	}
-	wp->flags |= PANE_REDRAWSCROLLBAR;
+	server_client_queue_pane(wp, PANE_REDRAWSCROLLBAR);
 }
 
 static void
 window_pane_scrollbar_redraw_visibility(struct window_pane *wp)
 {
 	redraw_invalidate_scene(wp->window);
-	wp->flags |= PANE_REDRAW;
+	server_client_queue_pane(wp, PANE_REDRAW);
 	server_redraw_window(wp->window);
 }
 
@@ -1780,6 +1793,7 @@ window_pane_destroy(struct window_pane *wp)
 
 	RB_REMOVE(window_pane_tree, &all_window_panes, wp);
 	wp->flags |= PANE_DESTROYED;
+	server_client_unqueue_pane(wp);
 	window_pane_clear_program_status(wp, 1);
 	window_pane_clear_prompt(wp);
 
@@ -1866,6 +1880,7 @@ window_pane_read_callback(__unused struct bufferevent *bufev, void *data)
 	}
 	input_parse_pane(wp);
 	bufferevent_disable(wp->event, EV_READ);
+	server_client_queue_pane(wp, 0);
 }
 
 static void
@@ -1897,6 +1912,7 @@ window_pane_set_event(struct window_pane *wp)
 	wp->read_state = PANE_DIRECT;
 #endif
 	bufferevent_enable(wp->event, EV_READ|EV_WRITE);
+	server_client_queue_pane(wp, 0);
 }
 
 #ifdef ENABLE_PANE_POLL
@@ -1912,13 +1928,17 @@ window_pane_poll_ready(u_int id, int fd)
 	struct window_pane	*wp;
 
 	wp = window_pane_find_by_id(id);
-	if (wp != NULL && wp->fd == fd && wp->read_state == PANE_QUEUED)
+	if (wp != NULL && wp->fd == fd && wp->read_state == PANE_QUEUED) {
 		wp->read_state = PANE_READY;
+		server_client_queue_pane(wp, 0);
+	}
 }
 
 static void
 window_pane_poll_callback(int fd, __unused short events, __unused void *arg)
 {
+	struct window_pane	*wp;
+
 	if (osdep_pane_poll_wait(fd) != -1 || errno == EINTR)
 		return;
 
@@ -1928,6 +1948,10 @@ window_pane_poll_callback(int fd, __unused short events, __unused void *arg)
 	close(pane_poll_fd);
 	pane_poll_fd = -1;
 	pane_poll_disabled = 1;
+	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
+		if (wp->read_state == PANE_QUEUED)
+			server_client_queue_pane(wp, 0);
+	}
 }
 
 static int
@@ -2021,6 +2045,7 @@ window_pane_resize(struct window_pane *wp, u_int sx, u_int sy)
 	r->osx = wp->sx;
 	r->osy = wp->sy;
 	TAILQ_INSERT_TAIL (&wp->resize_queue, r, entry);
+	server_client_queue_pane(wp, 0);
 
 	wp->sx = sx;
 	wp->sy = sy;
@@ -2100,11 +2125,12 @@ window_pane_set_mode(struct window_pane *wp, struct window_pane *swp,
 	wme->kill = args != NULL ? args_has(args, 'k') : 0;
 	wp->screen = wme->screen;
 
-	wp->flags |= (PANE_REDRAW|PANE_REDRAWSCROLLBAR|PANE_CHANGED);
+	server_client_queue_pane(wp,
+	    PANE_REDRAW|PANE_REDRAWSCROLLBAR|PANE_CHANGED);
 	if (mode == &window_copy_mode)
 		mode->resize(wme, wp->sx, wp->sy);
 	layout_fix_panes(w, NULL);
-	w->flags |= WINDOW_UPDATEPOINTER;
+	server_client_queue_window(w, WINDOW_UPDATEPOINTER);
 
 	server_redraw_window_borders(wp->window);
 	server_status_window(wp->window);
@@ -2146,9 +2172,10 @@ window_pane_reset_mode(struct window_pane *wp)
 	}
 	name = (next == NULL ? NULL : next->mode->name);
 
-	wp->flags |= (PANE_REDRAW|PANE_REDRAWSCROLLBAR|PANE_CHANGED);
+	server_client_queue_pane(wp,
+	    PANE_REDRAW|PANE_REDRAWSCROLLBAR|PANE_CHANGED);
 	layout_fix_panes(w, NULL);
-	w->flags |= WINDOW_UPDATEPOINTER;
+	server_client_queue_window(w, WINDOW_UPDATEPOINTER);
 
 	server_redraw_window_borders(wp->window);
 	server_status_window(wp->window);
@@ -2232,7 +2259,7 @@ window_pane_set_prompt(struct window_pane *wp, struct client *c,
 
 	wp->prompt = prompt_create(&pd);
 	wp->prompt_data = wpp;
-	wp->flags |= PANE_REDRAW;
+	server_client_queue_pane(wp, PANE_REDRAW);
 
 	prompt_incremental_start(wp->prompt);
 	window_fire_pane_prompt("pane-prompt-opened", wp, type);
@@ -2282,7 +2309,7 @@ window_pane_clear_prompt(struct window_pane *wp)
 
 		wp->prompt = NULL;
 		prompt_free(prompt);
-		wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(wp, PANE_REDRAW);
 
 		if (~wp->flags & PANE_DESTROYED)
 			window_fire_pane_prompt("pane-prompt-closed", wp, type);
@@ -2303,7 +2330,7 @@ window_pane_update_prompt(struct window_pane *wp, const char *msg,
 {
 	if (wp->prompt != NULL) {
 		prompt_update(wp->prompt, msg, input);
-		wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(wp, PANE_REDRAW);
 	}
 }
 
@@ -2363,7 +2390,7 @@ window_pane_prompt_key(struct window_pane *wp, struct client *c, key_code key,
 		window_pane_clear_prompt(wp);
 
 	if (redraw || wp->prompt != prompt)
-		wp->flags |= PANE_REDRAW;
+		server_client_queue_pane(wp, PANE_REDRAW);
 
 	return (result);
 }
