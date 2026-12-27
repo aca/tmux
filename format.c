@@ -142,6 +142,9 @@ format_job_cmp(struct format_job *fj1, struct format_job *fj2)
 /* How often to check the time in long loops. */
 #define FORMAT_TIME_LOOP_CHECK 10000
 
+/* How often to check the time when expanding or skipping starts. */
+#define FORMAT_TIME_CALL_CHECK 64
+
 /* Fixed animation period (ms): redraw interval and shortest frame step. */
 #define FORMAT_CYCLE_PERIOD 100
 
@@ -4412,6 +4415,56 @@ format_table_get(const char *key)
 	    sizeof *format_table, format_table_compare));
 }
 
+/* Options take priority over formats, but few formats share a name with one. */
+static int
+format_table_is_option(const struct format_table_entry *fte)
+{
+	static u_char	 cache[nitems(format_table)];
+	u_char		*is_option = &cache[fte - format_table];
+
+	if (*is_option == 0)
+		*is_option = (options_search(fte->key) != NULL) ? 2 : 1;
+	return (*is_option == 2);
+}
+
+/* Find an option by name. Window and session trees include their parents. */
+static struct options_entry *
+format_find_option(struct format_tree *ft, const char *key, char **array_key)
+{
+	struct options_entry	*o;
+	const char		*name = key;
+	char			*copy = NULL;
+
+	*array_key = NULL;
+	if (*key == '\0')
+		return (NULL);
+	if (strchr(key, '[') != NULL) {
+		if ((copy = options_parse(key, array_key)) == NULL)
+			return (NULL);
+		name = copy;
+	}
+
+	o = options_get(global_options, name);
+	if (o == NULL && ft->wp != NULL)
+		o = options_get(ft->wp->options, name);
+	if (o == NULL && ft->w != NULL &&
+	    (ft->wp == NULL || ft->wp->window != ft->w))
+		o = options_get(ft->w->options, name);
+	if (o == NULL && ft->wp == NULL && ft->w == NULL)
+		o = options_get(global_w_options, name);
+	if (o == NULL && ft->s != NULL)
+		o = options_get(ft->s->options, name);
+	else if (o == NULL)
+		o = options_get(global_s_options, name);
+
+	free(copy);
+	if (o == NULL) {
+		free(*array_key);
+		*array_key = NULL;
+	}
+	return (o);
+}
+
 /* Merge one format tree into another. */
 void
 format_merge(struct format_tree *ft, struct format_tree *from)
@@ -4790,24 +4843,17 @@ format_find(struct format_tree *ft, const char *key, uint64_t modifiers,
 	struct tm			 tm;
 	size_t				 n;
 
-	o = options_parse_get(global_options, key, &array_key, 0);
-	if (o == NULL && ft->wp != NULL)
-		o = options_parse_get(ft->wp->options, key, &array_key, 0);
-	if (o == NULL && ft->w != NULL)
-		o = options_parse_get(ft->w->options, key, &array_key, 0);
-	if (o == NULL)
-		o = options_parse_get(global_w_options, key, &array_key, 0);
-	if (o == NULL && ft->s != NULL)
-		o = options_parse_get(ft->s->options, key, &array_key, 0);
-	if (o == NULL)
-		o = options_parse_get(global_s_options, key, &array_key, 0);
+	fte = format_table_get(key);
+	if (fte != NULL && !format_table_is_option(fte))
+		o = NULL;
+	else
+		o = format_find_option(ft, key, &array_key);
 	if (o != NULL) {
 		found = options_to_string(o, array_key, 1);
 		free(array_key);
 		goto found;
 	}
 
-	fte = format_table_get(key);
 	if (fte != NULL) {
 		value = fte->cb(ft);
 		if (fte->type == FORMAT_TABLE_TIME && value != NULL)
@@ -4921,9 +4967,13 @@ found:
 static int
 format_check_time(struct format_expand_state *es, u_int *check)
 {
-	uint64_t t;
+	uint64_t	t;
+	static u_int	calls;
 
+	/* Reading the clock is expensive, so only do it occasionally. */
 	if (check != NULL && ++*check % FORMAT_TIME_LOOP_CHECK != 0)
+		return (1);
+	if (check == NULL && ++calls % FORMAT_TIME_CALL_CHECK != 0)
 		return (1);
 
 	t = get_timer();
@@ -5007,19 +5057,21 @@ format_skip1(struct format_expand_state *es, const char *s, const char *end)
 		return (NULL);
 
 	for (; *s != '\0'; s++) {
-		if (es != NULL && !format_check_time(es, &check))
-			return (NULL);
-		if (*s == '#' && s[1] == '{')
-			brackets++;
-		if (*s == '#' &&
-		    s[1] != '\0' &&
-		    strchr(",#{}:", s[1]) != NULL) {
-			s++;
-			continue;
+		if (*s == '#') {
+			if (es != NULL && !format_check_time(es, &check))
+				return (NULL);
+			if (s[1] == '{')
+				brackets++;
+			if (s[1] == ',' || s[1] == '#' || s[1] == '{' ||
+			    s[1] == '}' || s[1] == ':') {
+				s++;
+				continue;
+			}
 		}
 		if (*s == '}')
 			brackets--;
-		if (strchr(end, *s) != NULL && brackets == 0)
+		if (brackets == 0 &&
+		    (*s == *end || (end[1] != '\0' && strchr(end, *s) != NULL)))
 			break;
 	}
 	if (*s == '\0')
