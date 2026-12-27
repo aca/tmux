@@ -30,33 +30,25 @@ char *
 osdep_get_name(int fd, __unused char *tty)
 {
 	FILE	*f;
-	char	*path, *buf;
-	size_t	 len;
-	int	 ch;
+	char	 path[64], *buf = NULL;
+	size_t	 len = 0;
+	ssize_t	 n;
 	pid_t	 pgrp;
 
 	if ((pgrp = tcgetpgrp(fd)) == -1)
 		return (NULL);
 
-	xasprintf(&path, "/proc/%lld/cmdline", (long long) pgrp);
-	if ((f = fopen(path, "r")) == NULL) {
-		free(path);
+	xsnprintf(path, sizeof path, "/proc/%lld/cmdline", (long long)pgrp);
+	if ((f = fopen(path, "r")) == NULL)
+		return (NULL);
+
+	/* Only argv[0] is needed, and it need not fit in a fixed buffer. */
+	n = getdelim(&buf, &len, '\0', f);
+	fclose(f);
+	if (n == -1 || *buf == '\0') {
+		free(buf);
 		return (NULL);
 	}
-	free(path);
-
-	len = 0;
-	buf = NULL;
-	while ((ch = fgetc(f)) != EOF) {
-		if (ch == '\0')
-			break;
-		buf = xrealloc(buf, len + 2);
-		buf[len++] = ch;
-	}
-	if (buf != NULL)
-		buf[len] = '\0';
-
-	fclose(f);
 	return (buf);
 }
 
@@ -64,21 +56,19 @@ char *
 osdep_get_cwd(int fd)
 {
 	static char	 target[MAXPATHLEN + 1];
-	char		*path;
+	char		 path[64];
 	pid_t		 pgrp, sid;
 	ssize_t		 n;
 
 	if ((pgrp = tcgetpgrp(fd)) == -1)
 		return (NULL);
 
-	xasprintf(&path, "/proc/%lld/cwd", (long long) pgrp);
+	xsnprintf(path, sizeof path, "/proc/%lld/cwd", (long long)pgrp);
 	n = readlink(path, target, MAXPATHLEN);
-	free(path);
 
 	if (n == -1 && ioctl(fd, TIOCGSID, &sid) != -1) {
-		xasprintf(&path, "/proc/%lld/cwd", (long long) sid);
+		xsnprintf(path, sizeof path, "/proc/%lld/cwd", (long long)sid);
 		n = readlink(path, target, MAXPATHLEN);
-		free(path);
 	}
 
 	if (n > 0) {
