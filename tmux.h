@@ -3763,6 +3763,8 @@ const struct grid_line *grid_peek_line(struct grid *, u_int);
 void	 grid_get_cell(struct grid *, u_int, u_int, struct grid_cell *);
 void	 grid_set_cell(struct grid *, u_int, u_int, const struct grid_cell *);
 void	 grid_set_padding(struct grid *, u_int, u_int, int);
+void	 grid_set_wide_cells(struct grid *, u_int, u_int,
+	     const struct grid_cell *, const utf8_char *, u_int, u_int);
 int	 grid_set_cells(struct grid *, u_int *, u_int, const struct grid_cell *,
 	     const char *, u_int *, int);
 struct grid_line *grid_get_line(struct grid *, u_int);
@@ -3812,6 +3814,8 @@ void	 grid_view_get_cell(struct grid *, u_int, u_int, struct grid_cell *);
 void	 grid_view_set_cell(struct grid *, u_int, u_int,
 	     const struct grid_cell *);
 void	 grid_view_set_padding(struct grid *, u_int, u_int, int);
+void	 grid_view_set_wide_cells(struct grid *, u_int, u_int,
+	     const struct grid_cell *, const utf8_char *, u_int, u_int);
 int	 grid_view_set_cells(struct grid *, u_int *, u_int,
 	     const struct grid_cell *, const char *, u_int *, int);
 void	 grid_view_clear_history(struct grid *, u_int);
@@ -3901,6 +3905,9 @@ void	 screen_write_fullredraw(struct screen_write_ctx *);
 void	 screen_write_collect_end(struct screen_write_ctx *);
 void	 screen_write_collect_add(struct screen_write_ctx *,
 	     const struct grid_cell *);
+size_t	 screen_write_wide_run(struct screen_write_ctx *,
+	     const struct grid_cell *, int, const u_char *, size_t,
+	     struct utf8_data *);
 size_t	 screen_write_collect_multiple(struct screen_write_ctx *,
 	     const struct grid_cell *, const u_char *, size_t);
 void	 screen_write_cell(struct screen_write_ctx *, const struct grid_cell *);
@@ -4418,6 +4425,8 @@ utf8_char	 utf8_build_one(u_char);
 int		 utf8_is_one(utf8_char, u_char);
 int		 utf8_get_one(utf8_char);
 enum utf8_state	 utf8_from_data(const struct utf8_data *, utf8_char *);
+u_int		 utf8_wide_run(const u_char *, size_t, int, u_int, utf8_char *,
+		     u_int, size_t *, u_int *);
 void		 utf8_to_data(utf8_char, struct utf8_data *);
 void		 utf8_set(struct utf8_data *, u_char);
 void		 utf8_copy(struct utf8_data *, const struct utf8_data *);

@@ -1033,6 +1033,57 @@ grid_set_cell(struct grid *gd, u_int px, u_int py, const struct grid_cell *gc)
 		grid_store_cell(gce, gc, gc->data.data[0]);
 }
 
+/* Set a run of cells from utf8_wide_run with padding after wide characters. */
+void
+grid_set_wide_cells(struct grid *gd, u_int px, u_int py,
+    const struct grid_cell *gc, const utf8_char *cells, u_int ncells, u_int nx)
+{
+	struct grid_line	*gl;
+	struct grid_cell_entry	*gce, ascii, padding;
+	struct grid_cell	 ascii_gc, padding_gc;
+	int			 ascii_extended, padding_extended;
+	u_int			 i;
+
+	if (grid_check_y(gd, __func__, py) != 0 ||
+	    grid_clamp_cells(px, nx) != nx)
+		return;
+
+	grid_expand_line(gd, py, px + nx, 8);
+	gl = &gd->linedata[py];
+	if (px + nx > gl->cellused)
+		gl->cellused = px + nx;
+
+	memcpy(&ascii_gc, gc, sizeof ascii_gc);
+	utf8_set(&ascii_gc.data, ' ');
+	ascii_extended = grid_cell_needs_extended(&ascii_gc);
+	if (!ascii_extended)
+		grid_store_cell(&ascii, &ascii_gc, ' ');
+
+	memcpy(&padding_gc, &grid_padding_cell, sizeof padding_gc);
+	padding_gc.bg = gc->bg;
+	padding_extended = grid_cell_needs_extended(&padding_gc);
+	if (!padding_extended)
+		grid_store_cell(&padding, &padding_gc, '!');
+
+	gce = &gl->celldata[px];
+	for (i = 0; i < ncells; i++) {
+		if (cells[i] & 0x80) {
+			grid_store_extended_cell(gl, gce++, gc, cells[i]);
+			if (padding_extended ||
+			    (gce->flags & GRID_FLAG_EXTENDED))
+				grid_extended_cell(gl, gce, &padding_gc);
+			else
+				memcpy(gce, &padding, sizeof *gce);
+		} else if (ascii_extended || (gce->flags & GRID_FLAG_EXTENDED))
+			grid_store_extended_cell(gl, gce, gc, cells[i]);
+		else {
+			memcpy(gce, &ascii, sizeof *gce);
+			gce->data.data = cells[i] & 0xff;
+		}
+		gce++;
+	}
+}
+
 /* Set padding at position. */
 void
 grid_set_padding(struct grid *gd, u_int px, u_int py, int bg)

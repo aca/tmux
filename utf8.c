@@ -54,6 +54,9 @@ static struct {
 } utf8_width_cache[256];
 
 static int utf8_ambiguous_wide;
+
+/* No codepoint-widths entry changes the characters in utf8_is_simple_wide. */
+static int utf8_simple_wide;
 static int utf8_cluster_width = UNICODE_CLUSTER_SEPARATE;
 
 static struct utf8_width_item utf8_default_width_cache[] = {
@@ -294,6 +297,14 @@ utf8_find_in_width_cache(int wc)
 	return RB_FIND(utf8_width_tree, &utf8_width_tree, &uw);
 }
 
+/* Is this a CJK ideograph or Hangul syllable? These are always wide. */
+static int
+utf8_is_simple_wide(int wc)
+{
+	return ((wc >= 0x4e00 && wc <= 0x9fff) ||
+	    (wc >= 0xac00 && wc <= 0xd7a3));
+}
+
 /* Add to width cache. */
 static void
 utf8_insert_width_cache(int wc, u_int width)
@@ -301,6 +312,8 @@ utf8_insert_width_cache(int wc, u_int width)
 	struct utf8_width_item	*uw, *old;
 
 	log_debug("Unicode width cache: %08X=%u", (u_int)wc, width);
+	if (width != 2 && utf8_is_simple_wide(wc))
+		utf8_simple_wide = 0;
 
 	uw = xcalloc(1, sizeof *uw);
 	uw->wc = wc;
@@ -437,6 +450,9 @@ utf8_update_width_cache(void)
 	else
 		utf8_ambiguous_wide = 0;
 	utf8_cluster_width = options_get_number(oo, "unicode-cluster-width");
+#ifdef HAVE_UTF8PROC
+	utf8_simple_wide = 1;
+#endif
 
 	for (i = 0; i < nitems(utf8_default_width_cache); i++) {
 		RB_INSERT(utf8_width_tree, &utf8_width_tree,
@@ -1033,6 +1049,56 @@ utf8_append(struct utf8_data *ud, u_char ch)
 	}
 
 	return (UTF8_DONE);
+}
+
+/*
+ * Get cells for a run of wide characters that never combine with the one
+ * before, and any short ASCII text between them. The run ends with a wide
+ * character so longer ASCII is left for the caller. Returns the number of cells
+ * and sets the number of bytes and columns used.
+ */
+u_int
+utf8_wide_run(const u_char *buf, size_t len, int ascii, u_int sx,
+    utf8_char *cells, u_int ncells, size_t *used, u_int *width)
+{
+	size_t	off = 0;
+	u_int	n = 0, end = 0, x = 0, nascii = 0;
+	int	wc;
+
+	*used = *width = 0;
+	if (!utf8_simple_wide)
+		return (0);
+	while (off < len && n < ncells) {
+		if (buf[off] >= 0x20 && buf[off] <= 0x7e) {
+			if (!ascii || ++nascii > 8 || x == sx)
+				break;
+			cells[n++] = utf8_build_one(buf[off++]);
+			x++;
+			continue;
+		}
+		if ((buf[off] & 0xf0) != 0xe0 || len - off < 3 || sx - x < 2)
+			break;
+		if ((buf[off + 1] & 0xc0) != 0x80 ||
+		    (buf[off + 2] & 0xc0) != 0x80)
+			break;
+		wc = ((buf[off] & 0xf) << 12)|
+		    ((buf[off + 1] & 0x3f) << 6)|
+		    (buf[off + 2] & 0x3f);
+		if (!utf8_is_simple_wide(wc))
+			break;
+		cells[n++] = UTF8_SET_SIZE(3)|UTF8_SET_WIDTH(2)|
+		    ((utf8_char)buf[off + 2] << 16)|
+		    ((utf8_char)buf[off + 1] << 8)|
+		    ((utf8_char)buf[off]);
+		off += 3;
+		x += 2;
+		nascii = 0;
+
+		end = n;
+		*used = off;
+		*width = x;
+	}
+	return (end);
 }
 
 /* Read one multibyte character from a string. */

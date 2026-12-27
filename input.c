@@ -1076,6 +1076,17 @@ input_try_multiple(struct input_ctx *ictx, const struct input_transition *itr,
 
 	/* Take a UTF-8 character at once if it is complete in the buffer. */
 	if (itr->handler == input_top_bit_set && !ictx->utf8started) {
+		set = ictx->cell.set == 0 ? ictx->cell.g0set : ictx->cell.g1set;
+		if (ictx->ch >= 0xe4 && ictx->ch <= 0xed) {
+			n = screen_write_wide_run(&ictx->ctx, gc, set == 0, buf,
+			    len, &ictx->last);
+			if (n != 0) {
+				ictx->ch = buf[n - 1];
+				utf8_copy(&gc->data, &ictx->last);
+				ictx->flags |= INPUT_LAST;
+				return (n);
+			}
+		}
 		n = (ictx->ch >= 0xf0) ? 4 : (ictx->ch >= 0xe0) ? 3 : 2;
 		if (len < n || utf8_open(&ictx->utf8data, ictx->ch) != UTF8_MORE)
 			return (0);

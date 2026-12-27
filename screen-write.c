@@ -3078,6 +3078,84 @@ screen_write_collect_multiple(struct screen_write_ctx *ctx,
 	return (n);
 }
 
+/*
+ * Write a run of wide characters directly to the grid if they only need to be
+ * marked for redraw. Anything that may wrap, combine or move other cells is
+ * left to screen_write_cell. Returns the number of bytes used.
+ */
+size_t
+screen_write_wide_run(struct screen_write_ctx *ctx, const struct grid_cell *gc,
+    int ascii, const u_char *data, size_t len, struct utf8_data *last)
+{
+	struct screen		*s = ctx->s;
+	struct grid		*gd = s->grid;
+	struct grid_line	*gl;
+	struct grid_cell	 prev;
+	utf8_char		 cells[256];
+	u_int			 sx = screen_size_x(s), cx, n, width;
+	size_t			 used;
+	int			 redraw = 0;
+
+	if ((~ctx->flags & SCREEN_WRITE_HIDDEN) &&
+	    !screen_write_keep_pending(ctx))
+		return (0);
+	if (gc->flags != 0 ||
+	    (gc->attr & GRID_ATTR_CHARSET) ||
+	    (~s->mode & MODE_WRAP) ||
+	    (s->mode & MODE_INSERT) ||
+	    s->sel != NULL)
+		return (0);
+#ifdef ENABLE_IMAGES
+	if (gd->images != NULL)
+		return (0);
+#endif
+
+	/* Finish earlier text to get the real cursor position. */
+	screen_write_collect_end(ctx);
+	cx = s->cx;
+	if (cx >= sx || s->cy >= screen_size_y(s))
+		return (0);
+	n = utf8_wide_run(data, len, ascii, sx - cx, cells, nitems(cells), &used,
+	    &width);
+	if (n == 0)
+		return (0);
+
+	/* A zero width joiner takes in the next character. */
+	gl = grid_get_line(gd, gd->hsize + s->cy);
+	if (cx != 0 && (gl->flags & GRID_LINE_EXTENDED)) {
+		grid_view_get_cell(gd, cx - 1, s->cy, &prev);
+		if (cx != 1 && (prev.flags & GRID_FLAG_PADDING))
+			grid_view_get_cell(gd, cx - 2, s->cy, &prev);
+		if (utf8_has_zwj(&prev.data))
+			return (0);
+	}
+
+	screen_write_collect_flush(ctx, 0, __func__);
+#ifdef ENABLE_IMAGES
+	image_damage_screen(ctx, cx, s->cy, width, 1);
+#endif
+
+	/* Clear tabs and wide characters cut by either end of the write. */
+	if (gl->flags & GRID_LINE_EXTENDED) {
+		if (screen_write_clear_padding(ctx, cx))
+			redraw = 1;
+		if (screen_write_clear_padding(ctx, cx + width))
+			redraw = 1;
+	}
+
+	grid_view_set_wide_cells(gd, cx, s->cy, gc, cells, n, width);
+	screen_write_set_cursor(ctx, cx + width, -1);
+
+	/* Output is held back or hidden, so this only marks the cells. */
+	if (redraw)
+		(void)screen_write_should_draw_line(ctx, s->cy);
+	else
+		(void)screen_write_should_draw_cells(ctx, cx, s->cy, width, 1);
+
+	utf8_to_data(cells[n - 1], last);
+	return (used);
+}
+
 /* Write cell data, collecting if necessary. */
 void
 screen_write_collect_add(struct screen_write_ctx *ctx,

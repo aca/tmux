@@ -60,6 +60,14 @@ grid_view_set_cells(struct grid *gd, u_int *px, u_int py,
 	return (grid_set_cells(gd, px, grid_view_y(gd, py), gc, s, nx, check));
 }
 
+/* Set a run of cells including wide characters. */
+void
+grid_view_set_wide_cells(struct grid *gd, u_int px, u_int py,
+    const struct grid_cell *gc, const utf8_char *cells, u_int ncells, u_int nx)
+{
+	grid_set_wide_cells(gd, px, grid_view_y(gd, py), gc, cells, ncells, nx);
+}
+
 /* Clear into history. */
 void
 grid_view_clear_history(struct grid *gd, u_int bg)
