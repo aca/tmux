@@ -31,47 +31,82 @@
 
 static void	 status_message_area(struct client *, u_int *, u_int *);
 static void	 status_message_callback(int, short, void *);
-static void	 status_timer_callback(int, short, void *);
 
-/* Status timer callback. */
+/* Clients with the same interval share one wakeup, even across sessions. */
+struct status_timer {
+	struct event		 event;
+	struct timeval		 interval;
+	LIST_HEAD(, client)	 clients;
+	LIST_ENTRY(status_timer) entry;
+};
+static LIST_HEAD(, status_timer) status_timers =
+    LIST_HEAD_INITIALIZER(status_timers);
+
 static void
 status_timer_callback(__unused int fd, __unused short events, void *arg)
 {
-	struct client	*c = arg;
-	struct session	*s = c->session;
-	struct timeval	 tv;
+	struct status_timer	*timer = arg;
+	struct client		*c;
 
-	evtimer_del(&c->status.timer);
+	LIST_FOREACH(c, &timer->clients, status.timer_entry) {
+		if (c->session != NULL &&
+		    c->message_string == NULL && c->prompt == NULL)
+			c->flags |= CLIENT_REDRAWSTATUS;
+	}
+	evtimer_add(&timer->event, &timer->interval);
+}
 
-	if (s == NULL)
+static void
+status_timer_stop(struct client *c)
+{
+	struct status_timer	*timer = c->status.timer;
+
+	if (timer == NULL)
 		return;
-
-	if (c->message_string == NULL && c->prompt == NULL)
-		c->flags |= CLIENT_REDRAWSTATUS;
-
-	timerclear(&tv);
-	tv.tv_sec = options_get_number(s->options, "status-interval");
-
-	if (tv.tv_sec != 0)
-		evtimer_add(&c->status.timer, &tv);
-	log_debug("client %p, status interval %d", c, (int)tv.tv_sec);
+	c->status.timer = NULL;
+	LIST_REMOVE(c, status.timer_entry);
+	if (LIST_EMPTY(&timer->clients)) {
+		evtimer_del(&timer->event);
+		LIST_REMOVE(timer, entry);
+		free(timer);
+	}
 }
 
 /* Start status timer for client. */
 void
 status_timer_start(struct client *c)
 {
-	struct session	*s = c->session;
+	struct session		*s = c->session;
+	struct status_timer	*timer = c->status.timer;
+	int			 interval = 0;
 
-	if (event_initialized(&c->status.timer))
-		evtimer_del(&c->status.timer);
-	else
-		evtimer_set(&c->status.timer, status_timer_callback, c);
-
-	if (s != NULL &&
+	if (s != NULL && (~c->flags & CLIENT_CONTROL) &&
 	    (options_get_number(s->options, "status") ||
-	    options_get_number(s->options, "side-status")))
-		status_timer_callback(-1, 0, c);
+	    options_get_number(s->options, "side-status"))) {
+		if (c->message_string == NULL && c->prompt == NULL)
+			c->flags |= CLIENT_REDRAWSTATUS;
+		interval = options_get_number(s->options, "status-interval");
+	}
+	if (timer != NULL && timer->interval.tv_sec == interval)
+		return;
+	status_timer_stop(c);
+	if (interval == 0)
+		return;
+
+	LIST_FOREACH(timer, &status_timers, entry) {
+		if (timer->interval.tv_sec == interval)
+			break;
+	}
+	if (timer == NULL) {
+		timer = xcalloc(1, sizeof *timer);
+		timer->interval.tv_sec = interval;
+		LIST_INIT(&timer->clients);
+		LIST_INSERT_HEAD(&status_timers, timer, entry);
+		evtimer_set(&timer->event, status_timer_callback, timer);
+		evtimer_add(&timer->event, &timer->interval);
+	}
+	c->status.timer = timer;
+	LIST_INSERT_HEAD(&timer->clients, c, status.timer_entry);
 }
 
 /* Start status timer for all clients. */
@@ -255,8 +290,7 @@ status_free(struct client *c)
 		free((void *)sl->entries[i].expanded);
 	}
 
-	if (event_initialized(&sl->timer))
-		evtimer_del(&sl->timer);
+	status_timer_stop(c);
 
 	if (sl->active != &sl->screen) {
 		screen_free(sl->active);

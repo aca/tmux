@@ -423,6 +423,7 @@ server_client_set_session(struct client *c, struct session *s)
 		c->last_session = NULL;
 	c->session = s;
 	c->flags |= CLIENT_FOCUSED;
+	status_timer_start(c);
 
 	if (old == NULL && s != NULL && (c->tty.flags & TTY_OPENED)) {
 		c->active_theme = THEME_UNKNOWN;
@@ -441,7 +442,6 @@ server_client_set_session(struct client *c, struct session *s)
 		s->curw->flags &= ~WINLINK_ALERTFLAGS;
 		alerts_check_session(s);
 		tty_update_client_offset(c);
-		status_timer_start(c);
 		server_client_fire_session_changed(c, old);
 
 		/*

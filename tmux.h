@@ -2289,7 +2289,8 @@ struct cmd_entry {
 /* Status line. */
 #define STATUS_LINES_LIMIT 5
 struct status_line {
-	struct event		 timer;
+	struct status_timer	*timer;
+	LIST_ENTRY(client)	 timer_entry;
 
 	struct screen		 screen;
 	struct screen		*active;
