@@ -353,14 +353,16 @@ redraw_get_build_cell(struct redraw_build_ctx *bctx, u_int x, u_int y)
 	return (&bctx->cells[(y * bctx->sx) + x]);
 }
 
-/* Reset cell to either empty or outside the window. */
+/*
+ * Reset cell to either empty or outside the window. Only the type is set, the
+ * rest is cleared if the cell is marked as something which needs it.
+ */
 static void
 redraw_reset_cell(struct redraw_build_ctx *bctx, u_int x, u_int y)
 {
 	struct redraw_build_cell	*bc = redraw_get_build_cell(bctx, x, y);
 	struct window			*w = bctx->w;
 
-	memset(bc, 0, sizeof *bc);
 	if (bctx->ox + x < w->sx && bctx->oy + y < w->sy)
 		bc->data.type = REDRAW_SPAN_EMPTY;
 	else
@@ -389,35 +391,6 @@ redraw_window_to_scene(struct redraw_build_ctx *bctx, int wx, int wy,
 	*x = sx;
 	*y = sy;
 	return (1);
-}
-
-/*
- * Convert pane position to scene position. Return 0 if outside the scene. A
- * floating pane is clipped to the window edge.
- */
-static int
-redraw_pane_to_scene(struct redraw_build_ctx *bctx, struct window_pane *wp,
-    int px, int py, u_int *x, u_int *y)
-{
-	int	wx = wp->xoff + px, wy = wp->yoff + py;
-	int	left, right, top, bottom;
-
-	if (window_pane_is_floating_and_unzoomed(wp)) {
-		left = wp->xoff - 1;
-		right = wp->xoff + wp->sx;
-		top = wp->yoff - 1;
-		bottom = wp->yoff + wp->sy;
-
-		if (left < 0 && wx < 0)
-			return (0);
-		if (right > (int)bctx->w->sx && wx >= (int)bctx->w->sx)
-			return (0);
-		if (top < 0 && wy < 0)
-			return (0);
-		if (bottom > (int)bctx->w->sy && wy >= (int)bctx->w->sy)
-			return (0);
-	}
-	return (redraw_window_to_scene(bctx, wx, wy, x, y));
 }
 
 /* Convert redraw border mask to a border cell type. */
@@ -473,23 +446,51 @@ redraw_check_two_pane_colours(struct window *w, enum layout_type *type)
 	return (count == 2);
 }
 
-/* Mark pane inside data. */
+/*
+ * Mark pane inside data. Only the pane is stored: the position inside it is
+ * worked out when the span is made. A floating pane is clipped to the window
+ * edge.
+ */
 static void
 redraw_mark_pane_inside(struct redraw_build_ctx *bctx, struct window_pane *wp)
 {
 	struct redraw_build_cell	*bc;
-	u_int				 px, py, x, y;
+	int				 x0, y0, x1, y1, right, bottom, x, y;
 
-	for (py = 0; py < wp->sy; py++) {
-		for (px = 0; px < wp->sx; px++) {
-			if (!redraw_pane_to_scene(bctx, wp, px, py, &x, &y))
-				continue;
+	right = wp->xoff + (int)wp->sx;
+	bottom = wp->yoff + (int)wp->sy;
+
+	/* Tiled panes may extend one cell beyond the window. */
+	x1 = bctx->w->sx + 1;
+	y1 = bctx->w->sy + 1;
+	if (window_pane_is_floating_and_unzoomed(wp)) {
+		x1--;
+		y1--;
+	}
+	if (x1 > right)
+		x1 = right;
+	if (y1 > bottom)
+		y1 = bottom;
+
+	/* Convert to scene position and clip to the scene. */
+	x0 = wp->xoff - (int)bctx->ox;
+	y0 = wp->yoff - (int)bctx->oy;
+	x1 -= bctx->ox;
+	y1 -= bctx->oy;
+	if (x0 < 0)
+		x0 = 0;
+	if (y0 < 0)
+		y0 = 0;
+	if (x1 > (int)bctx->sx)
+		x1 = bctx->sx;
+	if (y1 > (int)bctx->sy)
+		y1 = bctx->sy;
+
+	for (y = y0; y < y1; y++) {
+		for (x = x0; x < x1; x++) {
 			bc = redraw_get_build_cell(bctx, x, y);
-			memset(bc, 0, sizeof *bc);
 			bc->data.type = REDRAW_SPAN_PANE;
 			bc->data.p.wp = wp;
-			bc->data.p.px = px;
-			bc->data.p.py = py;
 		}
 	}
 }
@@ -933,7 +934,7 @@ redraw_mark_menu(struct redraw_build_ctx *bctx)
 	}
 }
 
-/* Check if two adjacent build cells can be joined into one span. */
+/* Check if two adjacent build cells on a line can be joined into one span. */
 static int
 redraw_compare_data(struct redraw_build_cell *a, struct redraw_build_cell *b)
 {
@@ -944,11 +945,7 @@ redraw_compare_data(struct redraw_build_cell *a, struct redraw_build_cell *b)
 
 	switch (ad->type) {
 	case REDRAW_SPAN_PANE:
-		if (ad->p.wp != bd->p.wp ||
-		    ad->p.py != bd->p.py ||
-		    ad->p.px + 1 != bd->p.px)
-			return (0);
-		return (1);
+		return (ad->p.wp == bd->p.wp);
 	case REDRAW_SPAN_BORDER:
 		if (ad->b.top_wp != bd->b.top_wp ||
 		    ad->b.bottom_wp != bd->b.bottom_wp ||
@@ -1065,6 +1062,7 @@ redraw_make_scene(struct client *c)
 	struct redraw_line		*line;
 	struct redraw_span		*span;
 	struct redraw_span_data		*data;
+	struct window_pane		*wp;
 	enum redraw_span_type		 type;
 	u_int				 x, y, x0;
 	uint64_t			 g;
@@ -1117,6 +1115,11 @@ redraw_make_scene(struct client *c)
 			span->x = x0;
 			span->width = x - x0;
 			memcpy(&span->data, data, sizeof span->data);
+			if (type == REDRAW_SPAN_PANE) {
+				wp = data->p.wp;
+				span->data.p.px = bctx.ox + x0 - wp->xoff;
+				span->data.p.py = bctx.oy + y - wp->yoff;
+			}
 
 			TAILQ_INSERT_TAIL(&line->spans[type], span, entry);
 		}
