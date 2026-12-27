@@ -267,6 +267,20 @@ want=$($TMUX2 capturep -peS0 -E0 -t:15) || exit 1
 wait_for_output "$want" $TMUX capturep -peS0 -E0 ||
 	fail "long RGB run differs from pane"
 
+# A space at the end of the draw buffer must survive the next flush.
+# Exercise both compact and extended cells, including consecutive blanks.
+WINDOW=$($TMUX2 neww -PF '#{window_id}' \
+	"awk 'BEGIN {
+		for (i = 0; i < 2; i++) {
+			if (i) printf \"\\033[38;2;12;34;56m\"
+			printf \"%0999d one two  three\\n\", 1
+		}
+	}'; exec sleep 100") || exit 1
+$TMUX2 resizew -t"$WINDOW" -x1100 -y6 || exit 1
+want=$(printf '%0999d one two  three' 1)
+check_line 1 "$want"
+check_line 2 "$want"
+
 # Too many combining marks on one base character must not leave a standalone
 # width-zero cell that can make tty_draw_line loop forever on redraw.
 $TMUX resizew -x20 -y6 || exit 1

@@ -120,6 +120,20 @@ tty_draw_line_collect_empty(const struct grid_line *gl, u_int px, u_int end,
 	return (i - px);
 }
 
+/*
+ * Keep a single space between words in the same write. Leave trailing
+ * spaces and longer runs for tty_draw_line_collect_empty.
+ */
+static int
+tty_draw_line_add_ascii(char *buf, u_int n, int ch, int plain, int *space)
+{
+	if (ch < 0x20 || ch > 0x7e || (*space && ch == ' '))
+		return (0);
+	*space = plain && ch == ' ';
+	buf[n] = ch;
+	return (1);
+}
+
 /* Collect more ASCII extended cells with the same style. */
 static u_int
 tty_draw_line_collect_extended(const struct grid_line *gl,
@@ -127,7 +141,7 @@ tty_draw_line_collect_extended(const struct grid_line *gl,
 {
 	const struct grid_extd_entry	*gee, *next;
 	u_int				 n;
-	int				 ch;
+	int				 ch, plain, space = 0;
 
 	if (gce->offset >= gl->extdsize)
 		return (0);
@@ -142,6 +156,7 @@ tty_draw_line_collect_extended(const struct grid_line *gl,
 	if (ch < 0x20 || ch > 0x7e)
 		return (0);
 
+	plain = (gee->attr == 0 && gee->link == 0);
 	for (n = 0, gce++; n < nx; n++, gce++) {
 		if (~gce->flags & GRID_FLAG_EXTENDED ||
 		    gce->offset >= gl->extdsize)
@@ -155,13 +170,10 @@ tty_draw_line_collect_extended(const struct grid_line *gl,
 		    next->link != gee->link)
 			break;
 		ch = utf8_get_one(next->data);
-		if (ch < 0x20 ||
-		    ch > 0x7e ||
-		    (ch == ' ' && gee->attr == 0 && gee->link == 0))
+		if (!tty_draw_line_add_ascii(buf, n, ch, plain, &space))
 			break;
-		buf[n] = ch;
 	}
-	return (n);
+	return (n - space);
 }
 
 /* Collect more ASCII cells with the same style. */
@@ -171,7 +183,7 @@ tty_draw_line_collect(const struct grid_line *gl, u_int px, u_int end,
 {
 	const struct grid_cell_entry	*gce, *next;
 	u_int				 n, nx;
-	u_char				 ch;
+	int				 plain, space = 0;
 
 	if (px >= end || end - px <= 1 || len == 0)
 		return (0);
@@ -195,20 +207,18 @@ tty_draw_line_collect(const struct grid_line *gl, u_int px, u_int end,
 	if (gce->data.data < 0x20 || gce->data.data > 0x7e)
 		return (0);
 
+	plain = (gce->data.attr == 0);
 	for (n = 0, next = gce + 1; n < nx; n++, next++) {
 		if (next->flags != gce->flags ||
 		    next->data.attr != gce->data.attr ||
 		    next->data.fg != gce->data.fg ||
 		    next->data.bg != gce->data.bg)
 			break;
-		ch = next->data.data;
-		if (ch < 0x20 ||
-		    ch > 0x7e ||
-		    (ch == ' ' && gce->data.attr == 0))
+		if (!tty_draw_line_add_ascii(buf, n, next->data.data, plain,
+		    &space))
 			break;
-		buf[n] = ch;
 	}
-	return (n);
+	return (n - space);
 }
 
 /* Draw a line from screen to tty. */

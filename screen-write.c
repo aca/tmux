@@ -535,6 +535,7 @@ void
 screen_write_stop(struct screen_write_ctx *ctx)
 {
 	struct window_pane	*wp = ctx->wp;
+	struct screen		*s = ctx->s;
 
 	screen_write_collect_end(ctx);
 	screen_write_collect_flush(ctx, 0, __func__);
@@ -547,7 +548,8 @@ screen_write_stop(struct screen_write_ctx *ctx)
 		return;
 	if (!screen_write_can_batch(wp))
 		screen_write_flush_batch(wp);
-	else {
+	else if (s->write_start != s->write_end || s->scroll_lines != 0) {
+		/* A control-only read must not delay the first visible reply. */
 		if (!event_initialized(&wp->write_timer) ||
 		    !evtimer_pending(&wp->write_timer, NULL))
 			screen_write_flush_pending(wp);
