@@ -4,7 +4,7 @@ CLEANFILES = tmux.1.mdoc tmux.1.man cmd-parse.c
 
 # Distribution tarball options.
 EXTRA_DIST = \
-	CHANGES README COPYING example_tmux.conf \
+	CHANGES README COPYING example_tmux.conf ascii.zig \
 	osdep-*.c mdoc2man.awk tmux.1
 dist_EXTRA_tmux_SOURCES = compat/*.[ch]
 
@@ -21,6 +21,19 @@ endif
 
 # Additional object files.
 LDADD = $(LIBOBJS)
+
+# Zig only handles byte buffers. Keep the C compiler as the linker.
+if ENABLE_ZIG
+LDADD += ascii-zig.$(OBJEXT)
+CLEANFILES += ascii-zig.$(OBJEXT)
+
+ascii-zig.$(OBJEXT): $(srcdir)/ascii.zig
+	$(ZIG) build-obj -O ReleaseFast -fPIC -fno-compiler-rt -mcpu=baseline \
+		$(ZIGFLAGS) -femit-bin=$@ $(srcdir)/ascii.zig
+
+check-local:
+	$(ZIG) test $(ZIGFLAGS) $(srcdir)/ascii.zig
+endif
 
 # Set flags for gcc.
 if IS_GCC

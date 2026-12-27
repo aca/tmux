@@ -52,6 +52,14 @@ sh autogen.sh
 ./configure && make
 ~~~
 
+### Optional Zig acceleration
+
+The default build uses C. Add `--enable-zig` to `./configure` to use SIMD
+for scanning printable ASCII and writing compact grid cells. Set `ZIG` to
+the compiler path if `zig` is outside `PATH`. Use a clean build directory
+when switching between builds. Run `make check` for the Zig unit tests and
+`make -C regress` for the tmux regression suite.
+
 ## Contributing
 
 Bug reports, feature suggestions and especially code contributions are most

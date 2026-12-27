@@ -2971,10 +2971,14 @@ screen_write_collect_multiple(struct screen_write_ctx *ctx,
 		available--; /* the last column must use screen_write_cell */
 	if (len > available)
 		len = available;
+#ifdef ENABLE_ZIG
+	n = ascii_prefix(data, len);
+#else
 	for (n = 0; n < len; n++) {
 		if (data[n] < 0x20 || data[n] > 0x7e)
 			break;
 	}
+#endif
 	if (n == 0)
 		return (0);
 

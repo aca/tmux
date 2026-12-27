@@ -973,6 +973,15 @@ grid_set_cells(struct grid *gd, u_int *px, u_int py, const struct grid_cell *gc,
 		if (x + end > gl->cellused)
 			gl->cellused = x + end;
 		dst = gl->celldata;
+#ifdef ENABLE_ZIG
+		/* The vector shuffle assumes five bytes with the glyph fourth. */
+		if (sizeof *dst == 5 &&
+		    offsetof(struct grid_cell_entry, data.data) == 3 &&
+		    end - i >= 16) {
+			ascii_store_cells(dst + x + i, s + i, end - i, &entry);
+			return (1);
+		}
+#endif
 		for (; i < end; i++) {
 			memcpy(&dst[x + i], &entry, sizeof entry);
 			dst[x + i].data.data = s[i];

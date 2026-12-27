@@ -3707,6 +3707,13 @@ int	 attributes_fromstring(const char *);
 /* fuzzy.c */
 bitstr_t	*fuzzy_match(const char *, const char *, u_int, u_int *);
 
+/* ascii.zig */
+#ifdef ENABLE_ZIG
+size_t	 ascii_prefix(const u_char *, size_t);
+void	 ascii_store_cells(struct grid_cell_entry *, const char *, size_t,
+	     const struct grid_cell_entry *);
+#endif
+
 /* grid.c */
 extern const struct grid_cell grid_default_cell;
 void	 grid_empty_line(struct grid *, u_int, u_int);

@@ -46,4 +46,15 @@ check_raw_matches overlap \
 	'C 0,58 data=\(1,1,9\).*bg=green\[2\]' \
 	'C 0,59 data=\(1,1, \) flags=CLEARED\[[0-9a-f]+\].*bg=default\[8\]'
 
+# Keep matching ends when replacing an unaligned run of compact cells.
+start_pane middle 80 3 '\033[31mXabcdefghijklmnopqrstuvwxyz0123456789Y\rXabABCDEFGHIJKLMNOPQRSTUVWX0123456789Y\033[0m!'
+check_capture middle 'XabABCDEFGHIJKLMNOPQRSTUVWX0123456789Y!'
+check_cursor middle '39,0'
+check_raw_matches middle \
+	'C 0,2 data=\(1,1,b\).*fg=red\[1\]' \
+	'C 0,3 data=\(1,1,A\).*fg=red\[1\]' \
+	'C 0,26 data=\(1,1,X\).*fg=red\[1\]' \
+	'C 0,27 data=\(1,1,0\).*fg=red\[1\]' \
+	'C 0,38 data=\(1,1,!\).*fg=default\[8\]'
+
 exit $exit_status

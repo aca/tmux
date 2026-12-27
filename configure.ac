@@ -73,6 +73,24 @@ AC_ARG_ENABLE(
 )
 AM_CONDITIONAL(IS_OPTIMIZED, test "x$enable_optimizations" = xyes)
 
+# Optional SIMD routines for printable ASCII.
+AC_ARG_ENABLE(
+	zig,
+	AS_HELP_STRING(--enable-zig, build the ASCII fast paths with Zig),
+	,
+	enable_zig=no
+)
+AC_ARG_VAR(ZIG, [Zig compiler])
+AC_ARG_VAR(ZIGFLAGS, [extra Zig compiler flags])
+if test "x$enable_zig" = xyes; then
+	AC_PATH_PROG(ZIG, zig)
+	if test -z "$ZIG"; then
+		AC_MSG_ERROR([--enable-zig requires a Zig compiler])
+	fi
+	AC_DEFINE(ENABLE_ZIG)
+fi
+AM_CONDITIONAL(ENABLE_ZIG, test "x$enable_zig" = xyes)
+
 # Is this --enable-asan?
 AC_ARG_ENABLE(
 	asan,
@@ -1240,6 +1258,7 @@ AC_MSG_NOTICE([ncurses: $ncurses_version])
 AC_MSG_NOTICE([systemd: $systemd_version])
 AC_MSG_NOTICE([utempter: $utempter_version])
 AC_MSG_NOTICE([utf8proc: $utf8proc_version])
+AC_MSG_NOTICE([Zig ASCII fast paths: $enable_zig])
 AC_MSG_NOTICE([])
 
 # Save our CFLAGS/CPPFLAGS/LDFLAGS for the Makefile and restore the old user
