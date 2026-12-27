@@ -30,7 +30,7 @@ generate()
 		for (i = 0; i < 1100000; i++) {
 			dir = dirs[pick(8)]
 			file = files[pick(8)]
-			func = funcs[pick(8)]
+			fn = funcs[pick(8)]
 			object = objects[pick(8)]
 			if (i % 3 == 0)
 				printf "cc -O2 -Wall -Wextra -Iinclude -Isrc -c " \
@@ -39,7 +39,7 @@ generate()
 				printf "src/%s/%s.c:%d:%d:\t%s: %s " \
 				    "\047%s\047 in %s()", dir, file, pick(997),
 				    pick(80), diagnostics[pick(3)], messages[pick(4)],
-				    object, func
+				    object, fn
 			else
 				printf "[%s] worker %d %s %s/%s id=%08x bytes=%d",
 				    levels[pick(4)], pick(32), actions[pick(8)], dir,
@@ -58,5 +58,13 @@ generate >"$DIR/input-0-0"
 tmux new-session -d -s bench -x 120 -y 40 \
     /bin/sh "$BENCH_DIR/pane.inc" "$TEST_TMUX" "$SOCKET" 0 "$DIR" 1
 tmux wait-for ready-0-0
+
+# Start idle PTYs before perf attaches. Keep the producer in the current window.
+idle=${BENCH_IDLE_WINDOWS:-0}
+while [ "$idle" -gt 0 ]; do
+	tmux new-window -d -t bench 'exec sleep 3600'
+	idle=$((idle - 1))
+done
+
 bench_run attach-session -t bench \; wait-for -S start-0-0 \; \
     wait-for done-0-0 \; run-shell "$BENCH_DRAIN" \; detach-client
