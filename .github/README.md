@@ -61,6 +61,13 @@ outside `PATH`. Pass `--enable-zig` to require Zig or `--disable-zig` to use
 C only. Run `make check` for the Zig tests and `make -C regress` for the
 tmux regression suite.
 
+### jemalloc
+
+jemalloc is used when it is installed: it is faster than glibc malloc with a
+large history and returns memory after windows are closed. Pass
+`--enable-jemalloc` to require it or `--disable-jemalloc` to use the system
+malloc.
+
 ### Nix
 
 On Linux (x86_64 or aarch64) and Apple silicon, the flake builds this

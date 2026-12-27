@@ -52,6 +52,7 @@ jobs:
             bison \
             build-essential \
             libevent-dev \
+            libjemalloc-dev \
             libncurses-dev \
             libpng-dev \
             libutf8proc-dev \

@@ -27,11 +27,13 @@
               ++ [
                 pkgs.zlib
                 pkgs.libpng
+                pkgs.jemalloc
               ]
               ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isDarwin pkgs.darwin.libresolv;
             configureFlags = old.configureFlags ++ [
               "--disable-debug"
               "--enable-zig"
+              "--enable-jemalloc"
             ];
             preBuild = ''
               export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-cache"

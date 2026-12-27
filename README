@@ -44,6 +44,10 @@ Set ZIG to the compiler path if it is outside PATH. Pass --enable-zig to
 require Zig or --disable-zig to use C only. Run make check to test the
 Zig routines.
 
+jemalloc is used when it is installed: it is faster than glibc malloc with a
+large history and returns memory after windows are closed. Pass
+--enable-jemalloc to require it or --disable-jemalloc to use the system malloc.
+
 On Linux (x86_64 or aarch64) and Apple silicon, the Nix flake builds
 this checkout with Zig SIMD enabled. Run these commands from the repository.
 

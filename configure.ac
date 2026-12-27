@@ -769,14 +769,15 @@ if test "x$found_malloc_trim" = xyes; then
 	AC_DEFINE(HAVE_MALLOC_TRIM)
 fi
 
-# Build against jemalloc if requested.
+# Build against jemalloc if it is installed.
 jemalloc_version=off
 AC_ARG_ENABLE(
 	jemalloc,
-	AS_HELP_STRING(--enable-jemalloc, use jemalloc if it is installed)
+	AS_HELP_STRING(--disable-jemalloc, do not use jemalloc even if it is installed)
 )
 try_jemalloc=no
 require_jemalloc=no
+optional_jemalloc=no
 if test "x$enable_asan" = xyes && test "x$enable_jemalloc" = xyes; then
 	AC_MSG_ERROR([--enable-asan and --enable-jemalloc cannot be used together])
 fi
@@ -790,6 +791,16 @@ elif test "x$enable_jemalloc" = x; then
 			else
 				try_jemalloc=yes
 				require_jemalloc=yes
+			fi
+			;;
+		*)
+			# The sanitizers replace malloc themselves.
+			if test "x$enable_asan" = xyes ||
+			    test "x$enable_fuzzing" = xyes; then
+				enable_jemalloc=no
+			else
+				try_jemalloc=yes
+				optional_jemalloc=yes
 			fi
 			;;
 	esac
@@ -817,7 +828,7 @@ if test "x$try_jemalloc" = xyes; then
 		jemalloc_version=off
 		if test "x$require_jemalloc" = xyes; then
 			enable_jemalloc=
-		else
+		elif test "x$optional_jemalloc" = xno; then
 			AC_MSG_ERROR("jemalloc not found")
 		fi
 	else

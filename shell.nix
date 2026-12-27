@@ -5,8 +5,8 @@ pkgs.mkShell ({
     autoconf automake bison gnumake pkg-config zig
   ];
   buildInputs = with pkgs; [
-    libevent ncurses utf8proc
-  ] ++ lib.optional stdenv.hostPlatform.isDarwin jemalloc;
+    libevent ncurses utf8proc jemalloc
+  ];
 
   # Keep the generated Makefile usable outside the development shell.
   ZIG = "${pkgs.zig}/bin/zig";
