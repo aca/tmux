@@ -800,7 +800,7 @@ server_client_update_pointer(struct client *c, struct mouse_event *m,
 
 	if (!server_client_can_set_pointer(c))
 		return;
-	if (!options_get_number(s->options, "mouse"))
+	if (!s->mouse)
 		return;
 
 	if (wp != NULL)
@@ -1546,7 +1546,7 @@ have_event:
 		key = KEYC_MOUSEMOVE_PANE;
 		if (wp != NULL &&
 		    wp != w->active &&
-		    options_get_number(s->options, "focus-follows-mouse")) {
+		    s->focus_follows_mouse) {
 			window_redraw_active_switch(w, wp, 0);
 			window_set_active_pane(w, wp, 1);
 			server_redraw_window_borders(w);
@@ -1913,7 +1913,7 @@ server_client_key_callback(struct cmdq_item *item, void *data)
 	wp = fs.wp;
 
 	/* Forward mouse keys if disabled. */
-	if (KEYC_IS_MOUSE(key) && !options_get_number(s->options, "mouse"))
+	if (KEYC_IS_MOUSE(key) && !s->mouse)
 		goto forward_key;
 
 	/* Treat everything as a regular key when pasting is detected. */
@@ -2708,7 +2708,6 @@ server_client_reset_state(struct client *c)
 	struct window		*w = c->session->curw->window;
 	struct window_pane	*wp = w->active, *loop;
 	struct screen		*s = NULL, prompt_screen;
-	struct options		*oo = c->session->options;
 	int			 mode = 0, cursor, flags, pending = 0;
 	int			 pointer = 0;
 	u_int			 cx = 0, cy = 0, ox, oy, sx, sy, prompt = 0;
@@ -2769,13 +2768,11 @@ server_client_reset_state(struct client *c)
 				mode &= ~MODE_CURSOR_BLINKING_SET;
 			}
 		}
-		if (!prompt) {
+		if (!prompt && ((s->mode & MODE_SYNC) ||
+		    s->write_start != s->write_end || s->scroll_lines != 0))
+			pending = 1;
+		if (!prompt && !pending) {
 			cursor = 0;
-			if ((s->mode & MODE_SYNC) ||
-			    s->write_start != s->write_end ||
-			    s->scroll_lines != 0)
-				pending = 1;
-
 			tty_window_offset(tty, &ox, &oy, &sx, &sy);
 			if (wp->xoff + (int)s->cx >= (int)ox &&
 			    wp->xoff + (int)s->cx <= (int)ox + (int)sx &&
@@ -2828,7 +2825,7 @@ server_client_reset_state(struct client *c)
 	 * mode. The focus-follows-mouse option needs all-motion mode, as does
 	 * changing the pointer shape.
 	 */
-	if (options_get_number(oo, "mouse")) {
+	if (c->session->mouse) {
 		pointer = server_client_can_set_pointer(c);
 		if (w->menu == NULL) {
 			mode &= ~ALL_MOUSE_MODES;
@@ -2837,7 +2834,7 @@ server_client_reset_state(struct client *c)
 					mode |= MODE_MOUSE_ALL;
 			}
 		}
-		if (options_get_number(oo, "focus-follows-mouse") ||
+		if (c->session->focus_follows_mouse ||
 		    pointer ||
 		    w->sb == PANE_SCROLLBARS_MODAL ||
 		    w->sb == PANE_SCROLLBARS_AUTOHIDE)

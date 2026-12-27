@@ -1795,6 +1795,8 @@ struct session {
 	u_int		 statuslines;
 	int		 sidestatusat; /* -1 off, 0 left, 1 right */
 	u_int		 sidestatuswidth;
+	int		 mouse;
+	int		 focus_follows_mouse;
 
 	struct options	*options;
 
@@ -4416,6 +4418,7 @@ u_int		 session_group_attached_count(struct session_group *);
 void		 session_renumber_windows(struct session *);
 void		 session_theme_changed(struct session *);
 void		 session_update_history(struct session *);
+void		 session_update_cache(struct session *);
 
 /* utf8.c */
 int		 utf8_in_ranges(int, const struct utf8_range *, u_int);

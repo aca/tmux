@@ -124,7 +124,7 @@ session_create(const char *prefix, const char *name, const char *cwd,
 	s->environ = env;
 	s->options = oo;
 
-	status_update_cache(s);
+	session_update_cache(s);
 
 	s->tio = NULL;
 	if (tio != NULL) {
@@ -807,6 +807,16 @@ session_theme_changed(struct session *s)
 				server_client_queue_pane(wp, PANE_THEMECHANGED);
 		}
 	}
+}
+
+/* Refresh session options used on every pass through the client loop. */
+void
+session_update_cache(struct session *s)
+{
+	status_update_cache(s);
+	s->mouse = options_get_number(s->options, "mouse");
+	s->focus_follows_mouse = options_get_number(s->options,
+	    "focus-follows-mouse");
 }
 
 /* Update history for all panes. */

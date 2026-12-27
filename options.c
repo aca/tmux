@@ -1542,7 +1542,7 @@ options_push_changes(struct options *oo, const char *name)
 			session_update_history(s);
 	}
 	RB_FOREACH(s, sessions, &sessions)
-		status_update_cache(s);
+		session_update_cache(s);
 
 	recalculate_sizes();
 	TAILQ_FOREACH(loop, &clients, entry) {
