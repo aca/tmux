@@ -511,6 +511,23 @@ grid_reserve_lines(struct grid *gd, u_int used, u_int n)
 	grid_adjust_lines(gd, lines + extra);
 }
 
+/* Fill cells with copies of one entry, doubling the copied block each time. */
+static void
+grid_fill_cells(struct grid_cell_entry *dst, const struct grid_cell_entry *src,
+    u_int n)
+{
+	u_int	done = 1, c;
+
+	if (n == 0)
+		return;
+	memcpy(dst, src, sizeof *dst);
+	while (done < n) {
+		c = (done < n - done) ? done : n - done;
+		memcpy(dst + done, dst, c * sizeof *dst);
+		done += c;
+	}
+}
+
 /* Clear cells, keeping their extended slots when possible. */
 static void
 grid_clear_cells(struct grid_line *gl, u_int px, u_int nx, u_int bg, int keep)
@@ -536,10 +553,7 @@ grid_clear_cells(struct grid_line *gl, u_int px, u_int nx, u_int bg, int keep)
 			blank.flags = GRID_FLAG_CLEARED;
 
 		if (!keep) {
-			for (xx = 0; xx < nx; xx++) {
-				memcpy(gce, &blank, sizeof blank);
-				gce++;
-			}
+			grid_fill_cells(gce, &blank, nx);
 			return;
 		}
 	}
@@ -1112,14 +1126,12 @@ grid_set_cells(struct grid *gd, u_int *px, u_int py, const struct grid_cell *gc,
 		if (x + end > gl->cellsize) {
 			oldsize = gl->cellsize;
 			grid_allocate_cells(gd, py, x + end);
-			for (xx = oldsize; xx < x + i; xx++) {
-				memcpy(&gl->celldata[xx], &grid_cleared_entry,
-				    sizeof *gl->celldata);
-			}
-			for (xx = x + end; xx < gl->cellsize; xx++) {
-				memcpy(&gl->celldata[xx], &grid_cleared_entry,
-				    sizeof *gl->celldata);
-			}
+			if (oldsize < x + i)
+				grid_fill_cells(&gl->celldata[oldsize],
+				    &grid_cleared_entry, x + i - oldsize);
+			if (x + end < gl->cellsize)
+				grid_fill_cells(&gl->celldata[x + end],
+				    &grid_cleared_entry, gl->cellsize - x - end);
 		}
 		if (x + end > gl->cellused)
 			gl->cellused = x + end;
