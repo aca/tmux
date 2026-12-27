@@ -920,11 +920,7 @@ input_reset(struct input_ctx *ictx, int clear)
 	input_reset_cell(ictx);
 
 	if (clear && wp != NULL) {
-		if (TAILQ_EMPTY(&wp->modes))
-			screen_write_start_pane(sctx, wp, &wp->base);
-		else
-			screen_write_start(sctx, &wp->base);
-		sctx->flags |= SCREEN_WRITE_INPUT;
+		screen_write_start_input(sctx, wp);
 		screen_write_reset(sctx);
 		screen_write_stop(sctx);
 	}
@@ -1152,12 +1148,7 @@ input_parse_buffer(struct window_pane *wp, const u_char *buf, size_t len)
 	if (!TAILQ_EMPTY(&wp->modes))
 		wp->flags |= PANE_UNSEENCHANGES;
 
-	/* NULL wp if there is a mode set as don't want to update the tty. */
-	if (TAILQ_EMPTY(&wp->modes))
-		screen_write_start_pane(sctx, wp, &wp->base);
-	else
-		screen_write_start(sctx, &wp->base);
-	sctx->flags |= SCREEN_WRITE_INPUT;
+	screen_write_start_input(sctx, wp);
 
 	log_debug("%s: %%%u %s, %zu bytes: %.*s", __func__, wp->id,
 	    ictx->state->name, len, (int)len, buf);

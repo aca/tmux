@@ -376,5 +376,16 @@ emit '\033[?2026h\033[1;7r\033[3;1HX\033[H\033[M\033[r\033[?2026l'
 check_screen scroll-after-edit
 check_screen scroll-after-edit-redraw second
 
+# A hidden window needs no incremental tty updates. Captures must be
+# current immediately, and switching back must restore both clients.
+$INNER new-window -t inner:1 'exec sleep 60' || exit 1
+wait_for_output 0 $INNER display -pt inner:0.0 '#{pane_visible}' || exit 1
+emit '\033[?2026h\033[2J\033[Hhidden\033[8;1Hbefore\r\n\033[31mafter\033[0m'
+emit '\033[3;1H\033[L\033[2K\033[32mupdated\033[0m\033[?2026l'
+wait_for_text updated $INNER capture -pt inner:0.0 || exit 1
+$INNER select-window -t inner:0 || exit 1
+check_screen hidden
+check_screen hidden-second second
+
 echo "$1 state checks passed"
 exit 0

@@ -1232,6 +1232,7 @@ struct screen_write_ctx {
 #define SCREEN_WRITE_INPUT 0x8
 #define SCREEN_WRITE_PENDING 0x10
 #define SCREEN_WRITE_OFFSET_CHECKED 0x20
+#define SCREEN_WRITE_HIDDEN 0x40
 
 	screen_write_init_ctx_cb	 init_ctx_cb;
 	void				*arg;
@@ -3832,6 +3833,7 @@ void	 screen_write_free_list(struct screen *);
 void	 screen_write_start_pane(struct screen_write_ctx *,
 	     struct window_pane *, struct screen *);
 void	 screen_write_start(struct screen_write_ctx *, struct screen *);
+void	 screen_write_start_input(struct screen_write_ctx *, struct window_pane *);
 void	 screen_write_start_callback(struct screen_write_ctx *, struct screen *,
 	     screen_write_init_ctx_cb, void *);
 void	 screen_write_stop(struct screen_write_ctx *);

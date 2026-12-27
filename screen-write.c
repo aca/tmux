@@ -290,6 +290,8 @@ screen_write_should_draw_cells(struct screen_write_ctx *ctx, u_int px,
 {
 	struct window_pane	*wp = ctx->wp;
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return (0);
 	if (wp != NULL && (wp->flags & (PANE_REDRAW|PANE_DROP)))
 		return (0);
 	if (screen_write_keep_pending(ctx)) {
@@ -362,7 +364,7 @@ screen_write_initctx(struct screen_write_ctx *ctx, struct tty_ctx *ttyctx,
 		}
 	}
 
-	if (~ctx->flags & SCREEN_WRITE_SYNC) {
+	if (!(ctx->flags & (SCREEN_WRITE_SYNC|SCREEN_WRITE_HIDDEN))) {
 		/*
 		 * For the active pane showing its base screen, only use
 		 * synchronized updates if requested (commands that move the
@@ -482,6 +484,41 @@ screen_write_start(struct screen_write_ctx *ctx, struct screen *s)
 	    screen_size_y(ctx->s));
 }
 
+/*
+ * Keep parsing hidden panes into the grid, but skip incremental tty work.
+ * Switching windows, unzooming or attaching redraws from the grid. Check
+ * for clients awaiting their first scene before trusting a zero count.
+ */
+void
+screen_write_start_input(struct screen_write_ctx *ctx, struct window_pane *wp)
+{
+	struct screen	*s = &wp->base;
+	struct client	*c;
+
+	if (TAILQ_EMPTY(&wp->modes))
+		screen_write_start_pane(ctx, wp, s);
+	else
+		screen_write_start(ctx, s);
+	ctx->flags |= SCREEN_WRITE_INPUT;
+	if (ctx->wp == NULL || wp->visible_scenes != 0)
+		return;
+	if (window_pane_is_visible(wp)) {
+		TAILQ_FOREACH(c, &clients, entry) {
+			if ((c->flags & CLIENT_TERMINAL) &&
+			    c->session != NULL && c->session->curw != NULL &&
+			    c->session->curw->window == wp->window)
+				return;
+		}
+	}
+
+	ctx->flags |= SCREEN_WRITE_HIDDEN|SCREEN_WRITE_OFFSET_CHECKED;
+	if (event_initialized(&wp->write_timer) &&
+	    evtimer_pending(&wp->write_timer, NULL))
+		evtimer_del(&wp->write_timer);
+	if (s->write_start != s->write_end || s->scroll_lines != 0)
+		screen_write_clear_pending(wp);
+}
+
 /* Finish writing. */
 void
 screen_write_stop(struct screen_write_ctx *ctx)
@@ -493,6 +530,7 @@ screen_write_stop(struct screen_write_ctx *ctx)
 	screen_write_free_citem(ctx->item);
 
 	if (wp == NULL ||
+	    (ctx->flags & SCREEN_WRITE_HIDDEN) ||
 	    (~ctx->flags & SCREEN_WRITE_INPUT) ||
 	    (ctx->s->mode & MODE_SYNC))
 		return;
@@ -1852,6 +1890,8 @@ screen_write_clearline(struct screen_write_ctx *ctx, u_int bg)
 	gl->flags |= flags;
 	memcpy(&gl->osc133_data, &od, sizeof gl->osc133_data);
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return;
 	screen_write_collect_clear(ctx, s->cy, 1);
 	ci->x = 0;
 	ci->used = sx;
@@ -1900,6 +1940,8 @@ screen_write_clearendofline(struct screen_write_ctx *ctx, u_int bg)
 	screen_write_clear_padding(ctx, s->cx);
 	grid_view_clear(s->grid, s->cx, s->cy, sx - s->cx, 1, bg);
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return;
 	ci->x = s->cx;
 	ci->used = sx - s->cx;
 	ci->type = CLEAR;
@@ -1931,6 +1973,8 @@ screen_write_clearstartofline(struct screen_write_ctx *ctx, u_int bg)
 		grid_view_clear(s->grid, 0, s->cy, s->cx + 1, 1, bg);
 	}
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return;
 	ci->x = 0;
 	ci->used = s->cx + 1;
 	ci->type = CLEAR;
@@ -2032,7 +2076,8 @@ screen_write_linefeed(struct screen_write_ctx *ctx, int wrapped, u_int bg)
 	if (wrapped)
 		gl->flags |= GRID_LINE_WRAPPED;
 
-	if (wrapped && screen_write_keep_pending(ctx)) {
+	if (wrapped && (~ctx->flags & SCREEN_WRITE_HIDDEN) &&
+	    screen_write_keep_pending(ctx)) {
 		/*
 		 * To reproduce the wrap, tty_draw_line needs full lines. Mark
 		 * this line and, unless scrolling will mark it, the next line.
@@ -2289,6 +2334,8 @@ screen_write_fullredraw(struct screen_write_ctx *ctx)
 {
 	struct tty_ctx	 ttyctx;
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return;
 	screen_write_collect_flush(ctx, 0, __func__);
 
 	screen_write_initctx(ctx, &ttyctx, 1, 0);
@@ -2455,6 +2502,8 @@ screen_write_collect_scroll_lines(struct screen_write_ctx *ctx,
 	struct screen	*s = ctx->s;
 	u_int		 y, sx = screen_size_x(s);
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return (1);
 	if (~s->mode & MODE_SYNC || !screen_write_can_scroll_lines(ctx))
 		return (0);
 
@@ -2509,6 +2558,8 @@ screen_write_collect_scroll_up(struct screen_write_ctx *ctx, u_int bg)
 	u_int				 sy = screen_size_y(s);
 	struct screen_write_citem	*ci;
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return;
 	log_debug("%s: at %u,%u (region %u-%u)", __func__, s->cx, s->cy,
 	    s->rupper, s->rlower);
 
@@ -2716,6 +2767,8 @@ screen_write_collect_flush(struct screen_write_ctx *ctx, int scroll_only,
 	struct window_pane		*wp = ctx->wp;
 	u_int				 y, cx, cy, end, items = 0;
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return;
 	if (wp != NULL && (wp->flags & (PANE_REDRAW|PANE_DROP)))
 		goto discard;
 	end = s->write_end;
@@ -2861,6 +2914,8 @@ screen_write_insert_clears(struct screen_write_ctx *ctx, u_int px, u_int nx)
 	u_int			 xx, start = px, n;
 	int			 bg = 8;
 
+	if (ctx->flags & SCREEN_WRITE_HIDDEN)
+		return;
 	for (xx = px; xx < px + nx; xx++) {
 		grid_view_get_cell(s->grid, xx, s->cy, &gc);
 		if (xx == start)
@@ -2894,7 +2949,8 @@ screen_write_collect_end(struct screen_write_ctx *ctx)
 		return;
 
 	ci->x = s->cx;
-	redraw = screen_write_collect_is_full_redraw(s, s->cy);
+	redraw = (ctx->flags & SCREEN_WRITE_HIDDEN) ||
+	    screen_write_collect_is_full_redraw(s, s->cy);
 	if (!redraw)
 		ctx->item = screen_write_get_citem();
 
