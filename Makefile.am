@@ -23,7 +23,7 @@ endif
 LDADD = $(LIBOBJS)
 
 # Rebuild the callers when configure switches between Zig and C.
-grid.$(OBJEXT) screen-write.$(OBJEXT): Makefile
+grid.$(OBJEXT) input.$(OBJEXT) screen-write.$(OBJEXT): Makefile
 
 # Zig only handles byte buffers. Keep the C compiler as the linker.
 if ENABLE_ZIG

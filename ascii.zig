@@ -17,6 +17,19 @@ export fn ascii_prefix(data: [*]const u8, len: usize) usize {
     return i;
 }
 
+// String payloads may contain high bytes. Leave ESC, BEL and other C0
+// controls to the parser, which handles them differently in each state.
+export fn ansi_string_prefix(data: [*]const u8, len: usize) usize {
+    var i: usize = 0;
+    while (len - i >= width) : (i += width) {
+        const bytes: Bytes = data[i..][0..width].*;
+        if (std.simd.firstTrue(bytes < @as(Bytes, @splat(0x20)))) |offset|
+            return i + offset;
+    }
+    while (i < len and data[i] >= 0x20) i += 1;
+    return i;
+}
+
 // A compact grid cell is [attr, fg, bg, glyph, flags]. Each shuffle
 // selects style bytes from the template and glyphs from the input vector.
 const cell_size = 5;
@@ -61,6 +74,9 @@ test "ASCII boundaries at every lane and in the tail" {
             const expected = if (byte >= 0x20 and byte <= 0x7e) data.len else i;
             try std.testing.expectEqual(expected, ascii_prefix(&data, data.len));
             try std.testing.expectEqual(i, ascii_prefix(&data, i));
+            const payload = if (byte >= 0x20) data.len else i;
+            try std.testing.expectEqual(payload, ansi_string_prefix(&data, data.len));
+            try std.testing.expectEqual(i, ansi_string_prefix(&data, i));
         }
         data[i] = 'a';
     }

@@ -91,8 +91,17 @@ printf '%s\n' '\033]999;A\000\001\177\303\251\377\134END' >"$DIR/expected"
 cmp "$DIR/expected" "$DIR/actual" || fail 'escaped pending input differs'
 finish_pending '\007'
 
+# The string scanner must preserve high bytes, stop at controls and grow
+# the payload and pending buffers independently.
+append_pending '\033]2;abcdefghijklmnop\303\251qrstuvwxyz0123456789'
+append_pending '\001ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+finish_pending '\007'
+wait_for_output 'abcdefghijklmnopéqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' \
+    $TMUX display-message -p '#{pane_title}' || exit 1
+
 # A DCS terminator may itself be split across reads.
 append_pending '\033P1;2qhello'
+append_pending 'abcdefghijklmnopqrstuvwxyz0123456789\007more-data-here'
 append_pending '\033'
 finish_pending '\\'
 

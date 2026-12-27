@@ -955,7 +955,43 @@ input_set_state(struct input_ctx *ictx, const struct input_transition *itr)
 		ictx->state->enter(ictx);
 }
 
-/* Try collecting multiple printable ASCII characters. */
+#ifdef ENABLE_ZIG
+/*
+ * Batch the payload of an OSC, APC, DCS or rename sequence. Stop at
+ * either buffer's boundary so the normal handlers still manage growth,
+ * discard limits and capture-pane -P truncation.
+ */
+static size_t
+input_try_string(struct input_ctx *ictx, const u_char *buf, size_t len)
+{
+	size_t	space, n;
+
+	if (ictx->ch < 0x20 || ictx->since_ground_len >= input_buffer_size)
+		return (0);
+	space = ictx->input_space - ictx->input_len - 1;
+	if (len > space)
+		len = space;
+	space = ictx->since_ground_space - ictx->since_ground_len;
+	if (len > space)
+		len = space;
+	space = input_buffer_size - ictx->since_ground_len;
+	if (len > space)
+		len = space;
+	if (len < 16)
+		return (0);
+
+	n = ansi_string_prefix(buf, len);
+	memcpy(ictx->input_buf + ictx->input_len, buf, n);
+	ictx->input_len += n;
+	ictx->input_buf[ictx->input_len] = '\0';
+	memcpy(ictx->since_ground_buf + ictx->since_ground_len, buf, n);
+	ictx->since_ground_len += n;
+	ictx->ch = buf[n - 1];
+	return (n);
+}
+#endif
+
+/* Try collecting multiple bytes without a state change. */
 static size_t
 input_try_multiple(struct input_ctx *ictx, const struct input_transition *itr,
     const u_char *buf, size_t len)
@@ -964,7 +1000,14 @@ input_try_multiple(struct input_ctx *ictx, const struct input_transition *itr,
 	size_t			 n;
 	int			 set;
 
-	if (itr->handler != input_print || ictx->utf8started)
+	if (itr->handler != input_print) {
+#ifdef ENABLE_ZIG
+		if (itr->handler == input_input && itr->state == NULL)
+			return (input_try_string(ictx, buf, len));
+#endif
+		return (0);
+	}
+	if (ictx->utf8started)
 		return (0);
 	set = ictx->cell.set == 0 ? ictx->cell.g0set : ictx->cell.g1set;
 	if (set == 1)
