@@ -129,13 +129,27 @@ int
 osdep_pane_poll_update(int fd, struct window_pane *wp, int watch)
 {
 	struct epoll_event	 ev = { 0 };
+	int			 op;
 
-	if (!watch)
+	/*
+	 * Delivery disarms EPOLLONESHOT. Leave the registration in place
+	 * while libevent reads the burst, then rearm it with a single MOD.
+	 * A pane promoted before delivery still has an armed filter.
+	 */
+	if (!watch) {
+		if (wp->read_state == PANE_READY)
+			return (0);
+		wp->flags &= ~PANE_EPOLLREGISTERED;
 		return (epoll_ctl(fd, EPOLL_CTL_DEL, wp->fd, NULL));
+	}
 
 	/* Keep both identifiers to reject stale events after a respawn. */
 	ev.events = EPOLLIN|EPOLLONESHOT;
 	ev.data.u64 = ((uint64_t)wp->id << 32)|(uint32_t)wp->fd;
-	return (epoll_ctl(fd, EPOLL_CTL_ADD, wp->fd, &ev));
+	op = (wp->flags & PANE_EPOLLREGISTERED) ? EPOLL_CTL_MOD : EPOLL_CTL_ADD;
+	if (epoll_ctl(fd, op, wp->fd, &ev) == -1)
+		return (-1);
+	wp->flags |= PANE_EPOLLREGISTERED;
+	return (0);
 }
 #endif

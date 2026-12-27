@@ -1909,6 +1909,7 @@ window_pane_set_event(struct window_pane *wp)
 
 #ifdef ENABLE_PANE_POLL
 	/* A respawned pane has a new descriptor. */
+	wp->flags &= ~PANE_EPOLLREGISTERED;
 	wp->read_state = PANE_DIRECT;
 #endif
 	bufferevent_enable(wp->event, EV_READ|EV_WRITE);

@@ -1455,6 +1455,7 @@ struct window_pane {
 #define PANE_SYNCSEEN 0x1000000
 #define PANE_VISIBLE 0x2000000
 #define PANE_DIRTY 0x4000000
+#define PANE_EPOLLREGISTERED 0x8000000
 
 	u_int		 visible_scenes;
 	uint64_t	 visible_scene_generation;
