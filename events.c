@@ -25,27 +25,45 @@
 
 /* Event sink. */
 struct events_sink {
-	char				*name;
+	const char			*name;
 	events_cb			 cb;
 	void				*data;
-	int				 dead;
-	u_int				 generation;
+	uint64_t			 generation;
 
-	TAILQ_ENTRY(events_sink)	 entry;
+	RB_ENTRY(events_sink)		 entry;
+	struct events_sink		*next_dead;
 };
 
-TAILQ_HEAD(events_sinks, events_sink);
-static struct events_sinks events_sinks = TAILQ_HEAD_INITIALIZER(events_sinks);
+RB_HEAD(events_sinks, events_sink);
+static struct events_sinks events_sinks = RB_INITIALIZER(events_sinks);
+static struct events_sink *events_dead;
 
 static u_int events_dispatching;
-static u_int events_generation;
+static uint64_t events_generation;
+
+/* Group sinks by event and preserve registration order within each group. */
+static int
+events_cmp(struct events_sink *a, struct events_sink *b)
+{
+	int	n;
+
+	n = strcmp(a->name, b->name);
+	if (n != 0)
+		return (n);
+	if (a->generation < b->generation)
+		return (-1);
+	if (a->generation > b->generation)
+		return (1);
+	return (0);
+}
+RB_GENERATE_STATIC(events_sinks, events_sink, entry, events_cmp);
 
 /* Free an event sink. */
 static void
 events_free_sink(struct events_sink *es)
 {
-	TAILQ_REMOVE(&events_sinks, es, entry);
-	free(es->name);
+	RB_REMOVE(events_sinks, &events_sinks, es);
+	free((void *)es->name);
 	free(es);
 }
 
@@ -53,11 +71,11 @@ events_free_sink(struct events_sink *es)
 static void
 events_free_dead(void)
 {
-	struct events_sink	*es, *es1;
+	struct events_sink	*es;
 
-	TAILQ_FOREACH_SAFE(es, &events_sinks, entry, es1) {
-		if (es->dead)
-			events_free_sink(es);
+	while ((es = events_dead) != NULL) {
+		events_dead = es->next_dead;
+		events_free_sink(es);
 	}
 }
 
@@ -73,7 +91,7 @@ events_add_sink(const char *name, events_cb cb, void *data)
 	es->data = data;
 	es->generation = ++events_generation;
 
-	TAILQ_INSERT_TAIL(&events_sinks, es, entry);
+	RB_INSERT(events_sinks, &events_sinks, es);
 	return (es);
 }
 
@@ -81,20 +99,24 @@ events_add_sink(const char *name, events_cb cb, void *data)
 void
 events_remove_sink(struct events_sink *es)
 {
-	if (es != NULL && !es->dead) {
-		if (events_dispatching != 0)
-			es->dead = 1;
-		else
-			events_free_sink(es);
+	if (es == NULL || es->cb == NULL)
+		return;
+	if (events_dispatching == 0) {
+		events_free_sink(es);
+		return;
 	}
+	/* A nested dispatch may still have an iterator on this sink. */
+	es->cb = NULL;
+	es->next_dead = events_dead;
+	events_dead = es;
 }
 
 /* Fire an event. */
 void
 events_fire(const char *name, struct event_payload *ep)
 {
-	struct events_sink	*es;
-	u_int			 generation = events_generation;
+	struct events_sink	*es, key = { .name = name };
+	uint64_t		 generation = events_generation;
 
 	event_payload_set_string(ep, "event", "%s", name);
 
@@ -102,10 +124,11 @@ events_fire(const char *name, struct event_payload *ep)
 		event_payload_log(ep, "%s: %s: ", __func__, name);
 
 	events_dispatching++;
-	TAILQ_FOREACH(es, &events_sinks, entry) {
-		if (es->dead || es->generation > generation)
-			continue;
-		if (strcmp(es->name, name) == 0)
+	for (es = RB_NFIND(events_sinks, &events_sinks, &key); es != NULL;
+	    es = RB_NEXT(events_sinks, &events_sinks, es)) {
+		if (es->generation > generation || strcmp(es->name, name) != 0)
+			break;
+		if (es->cb != NULL)
 			es->cb(name, ep, es->data);
 	}
 	if (--events_dispatching == 0)

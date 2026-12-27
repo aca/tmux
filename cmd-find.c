@@ -28,7 +28,7 @@
 
 static int	cmd_find_session_better(struct session *, struct session *,
 		    int);
-static struct session *cmd_find_best_session(struct session **, u_int, int);
+static struct session *cmd_find_best_session(struct window *, int);
 static int	cmd_find_best_session_with_window(struct cmd_find_state *);
 static int	cmd_find_best_winlink_with_window(struct cmd_find_state *);
 
@@ -148,74 +148,34 @@ cmd_find_session_better(struct session *s, struct session *than, int flags)
 	return (timercmp(&s->activity_time, &than->activity_time, >));
 }
 
-/* Can this session be usefully targeted? */
-static int
-cmd_find_session_valid(struct session *s)
-{
-	if (!session_alive(s) ||
-	    s->curw == NULL ||
-	    s->curw->window == NULL ||
-	    s->curw->window->active == NULL)
-		return (0);
-	return (1);
-}
-
-/* Find best session from a list, or all if list is NULL. */
+/* Find the best live session, optionally restricted to one window. */
 static struct session *
-cmd_find_best_session(struct session **slist, u_int ssize, int flags)
+cmd_find_best_session(struct window *w, int flags)
 {
-	struct session	 *s_loop, *s;
-	u_int		  i;
+	struct session	*s, *best = NULL;
 
-	log_debug("%s: %u sessions to try", __func__, ssize);
-
-	s = NULL;
-	if (slist != NULL) {
-		for (i = 0; i < ssize; i++) {
-			if (!cmd_find_session_valid(slist[i]))
-				continue;
-			if (cmd_find_session_better(slist[i], s, flags))
-				s = slist[i];
-		}
-	} else {
-		RB_FOREACH(s_loop, sessions, &sessions) {
-			if (!cmd_find_session_valid(s_loop))
-				continue;
-			if (cmd_find_session_better(s_loop, s, flags))
-				s = s_loop;
-		}
+	RB_FOREACH(s, sessions, &sessions) {
+		if (s->curw == NULL || s->curw->window == NULL ||
+		    s->curw->window->active == NULL)
+			continue;
+		if (w != NULL && !session_has(s, w))
+			continue;
+		if (cmd_find_session_better(s, best, flags))
+			best = s;
 	}
-	return (s);
+	return (best);
 }
 
 /* Find best session and winlink for window. */
 static int
 cmd_find_best_session_with_window(struct cmd_find_state *fs)
 {
-	struct session	**slist = NULL;
-	u_int		  ssize;
-	struct session	 *s;
-
 	log_debug("%s: window is @%u", __func__, fs->w->id);
 
-	ssize = 0;
-	RB_FOREACH(s, sessions, &sessions) {
-		if (!session_has(s, fs->w))
-			continue;
-		slist = xreallocarray(slist, ssize + 1, sizeof *slist);
-		slist[ssize++] = s;
-	}
-	if (ssize == 0)
-		goto fail;
-	fs->s = cmd_find_best_session(slist, ssize, fs->flags);
+	fs->s = cmd_find_best_session(fs->w, fs->flags);
 	if (fs->s == NULL)
-		goto fail;
-	free(slist);
+		return (-1);
 	return (cmd_find_best_winlink_with_window(fs));
-
-fail:
-	free(slist);
-	return (-1);
 }
 
 /*
@@ -233,11 +193,11 @@ cmd_find_best_winlink_with_window(struct cmd_find_state *fs)
 	if (fs->s->curw != NULL && fs->s->curw->window == fs->w)
 		wl = fs->s->curw;
 	else {
-		RB_FOREACH(wl_loop, winlinks, &fs->s->windows) {
-			if (wl_loop->window == fs->w) {
+		TAILQ_FOREACH(wl_loop, &fs->w->winlinks, wentry) {
+			if (wl_loop->session != fs->s)
+				continue;
+			if (wl == NULL || wl_loop->idx < wl->idx)
 				wl = wl_loop;
-				break;
-			}
 		}
 	}
 	if (wl == NULL)
@@ -817,10 +777,6 @@ cmd_find_from_window(struct cmd_find_state *fs, struct window *w, int flags)
 		cmd_find_clear_state(fs, flags);
 		return (-1);
 	}
-	if (cmd_find_best_winlink_with_window(fs) != 0) {
-		cmd_find_clear_state(fs, flags);
-		return (-1);
-	}
 	fs->wp = fs->w->active;
 
 	cmd_find_log_state(__func__, fs);
@@ -861,7 +817,7 @@ cmd_find_from_nothing(struct cmd_find_state *fs, int flags)
 {
 	cmd_find_clear_state(fs, flags);
 
-	fs->s = cmd_find_best_session(NULL, 0, flags);
+	fs->s = cmd_find_best_session(NULL, flags);
 	if (fs->s == NULL) {
 		cmd_find_clear_state(fs, flags);
 		return (-1);
@@ -1330,7 +1286,7 @@ cmd_find_current_client(struct cmdq_item *item, int quiet)
 		if (cmd_find_best_session_with_window(&fs) == 0)
 			found = cmd_find_best_client(fs.s);
 	} else {
-		s = cmd_find_best_session(NULL, 0, CMD_FIND_QUIET);
+		s = cmd_find_best_session(NULL, CMD_FIND_QUIET);
 		if (s != NULL)
 			found = cmd_find_best_client(s);
 	}
