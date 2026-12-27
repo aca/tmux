@@ -60,20 +60,23 @@ the compiler path if `zig` is outside `PATH`. Use a clean build directory
 when switching between builds. Run `make check` for the Zig unit tests and
 `make -C regress` for the tmux regression suite.
 
-### Optional kqueue support on macOS
+### Optional epoll and kqueue support
 
-Add `--enable-darwin-kqueue` to `./configure` with or without Zig. The
-server groups idle background PTYs behind one kqueue descriptor. Active
-panes on screen and panes producing continuous output stay on the direct
-libevent path. Regular files and control clients still use `select` so
-they can detect end of input.
+Add `--enable-linux-epoll` on Linux or `--enable-darwin-kqueue` on macOS
+to `./configure`. Either option works with or without Zig. The server
+groups idle background PTYs behind one descriptor. Active panes on
+screen and panes producing continuous output stay on the direct libevent
+path. File and control client input keep their usual handling.
 
-To compare both paths, start separate servers with the same binary.
+To compare both paths, start separate servers with the same binary and
+several windows. On Linux, run the following commands.
 
 ~~~bash
-./tmux -L kqueue -f /dev/null new-session
-EVENT_NOKQUEUE=1 ./tmux -L select -f /dev/null new-session
+./tmux -L grouped -f /dev/null new-session
+EVENT_NOEPOLL=1 ./tmux -L direct -f /dev/null new-session
 ~~~
+
+On macOS, use `EVENT_NOKQUEUE=1` for the second server.
 
 ## Contributing
 

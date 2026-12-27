@@ -2585,8 +2585,8 @@ out:
 	 * accept any more data.
 	 */
 	log_debug("%s: pane %%%u is %s", __func__, wp->id, off ? "off" : "on");
-#ifdef ENABLE_DARWIN_KQUEUE
-	if (osdep_pane_read(wp, !off))
+#ifdef ENABLE_PANE_POLL
+	if (window_pane_poll(wp, !off))
 		return;
 #endif
 	if (off)

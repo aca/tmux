@@ -18,15 +18,13 @@
 
 #include <sys/cdefs.h>
 #include <sys/types.h>
-#ifdef ENABLE_DARWIN_KQUEUE
+#ifdef ENABLE_PANE_POLL
 #include <sys/event.h>
 #endif
 #include <sys/ioctl_compat.h>
 #include <sys/sysctl.h>
 
 #include <AvailabilityMacros.h>
-#include <errno.h>
-#include <fcntl.h>
 #if MAC_OS_X_VERSION_MIN_REQUIRED >= 1050
 #include <libproc.h>
 #endif
@@ -96,10 +94,8 @@ osdep_get_cwd(int fd)
 	return (NULL);
 }
 
-#ifdef ENABLE_DARWIN_KQUEUE
-static int		pane_kq = -1;
-static int		pane_kq_disabled;
-static struct event	pane_event;
+#ifdef ENABLE_PANE_POLL
+static int	pane_kq_disabled;
 #endif
 
 struct event_base *
@@ -108,7 +104,7 @@ osdep_event_init(void)
 	struct event_base	*base;
 
 	/* kqueue misses EOF on regular files and named pipes on macOS. */
-#ifdef ENABLE_DARWIN_KQUEUE
+#ifdef ENABLE_PANE_POLL
 	pane_kq_disabled = (getenv("EVENT_NOKQUEUE") != NULL);
 #endif
 	setenv("EVENT_NOKQUEUE", "1", 1);
@@ -119,97 +115,39 @@ osdep_event_init(void)
 	return (base);
 }
 
-#ifdef ENABLE_DARWIN_KQUEUE
-/* Hand ready PTYs back to libevent for the next pass through the loop. */
-static void
-osdep_pane_callback(int fd, __unused short events, __unused void *arg)
+#ifdef ENABLE_PANE_POLL
+int
+osdep_pane_poll_open(void)
 {
-	struct kevent		 ready[64];
-	struct timespec		 ts = { 0, 0 };
-	struct window_pane	*wp;
-	int			 i, n;
+	if (pane_kq_disabled)
+		return (-1);
+	return (kqueue());
+}
+
+int
+osdep_pane_poll_wait(int fd)
+{
+	struct kevent	 ready[64];
+	struct timespec	 ts = { 0, 0 };
+	int		 i, n;
 
 	n = kevent(fd, NULL, 0, ready, nitems(ready), &ts);
-	if (n == -1) {
-		if (errno == EINTR)
-			return;
-		/* The next server loop will re-enable each pane directly. */
-		log_debug("disabling pane kqueue: %s", strerror(errno));
-		event_del(&pane_event);
-		close(pane_kq);
-		pane_kq = -1;
-		pane_kq_disabled = 1;
-		return;
-	}
-	for (i = 0; i < n; i++) {
-		wp = window_pane_find_by_id((uintptr_t)ready[i].udata);
-		if (wp != NULL && wp->fd == (int)ready[i].ident &&
-		    wp->read_state == PANE_QUEUED)
-			wp->read_state = PANE_READY;
-	}
+	for (i = 0; i < n; i++)
+		window_pane_poll_ready((uintptr_t)ready[i].udata, ready[i].ident);
+	return (n);
 }
 
-/* Select on one kqueue descriptor for all idle background PTYs. */
-static int
-osdep_pane_init(void)
-{
-	if ((pane_kq = kqueue()) == -1)
-		return (-1);
-	event_set(&pane_event, pane_kq, EV_READ|EV_PERSIST, osdep_pane_callback,
-	    NULL);
-	if (fcntl(pane_kq, F_SETFD, FD_CLOEXEC) == -1 ||
-	    event_add(&pane_event, NULL) == -1) {
-		close(pane_kq);
-		pane_kq = -1;
-		return (-1);
-	}
-	log_debug("using kqueue for background pane reads");
-	return (0);
-}
-
-/* Return 1 if kqueue is watching the pane instead of its bufferevent. */
 int
-osdep_pane_read(struct window_pane *wp, int enable)
+osdep_pane_poll_update(int fd, struct window_pane *wp, int watch)
 {
 	struct kevent	 change;
-	int		 watch, result;
 
-	if (pane_kq_disabled || wp->read_state == PANE_FALLBACK)
+	/* EV_ONESHOT has already removed a ready filter. */
+	if (wp->read_state == PANE_READY)
 		return (0);
-	if (wp->read_state == PANE_READY) {
-		wp->read_state = PANE_DIRECT;
-		return (0);
-	}
-
-	/* Keep interactive panes and ongoing bursts on the direct path. */
-	watch = enable && (~wp->flags & PANE_ACTIVITY) &&
-	    (wp->visible_scenes == 0 || wp != wp->window->active);
-	if (watch == (wp->read_state == PANE_QUEUED))
-		return (watch);
-	if (pane_kq == -1) {
-		if (RB_MIN(window_pane_tree, &all_window_panes) ==
-		    RB_MAX(window_pane_tree, &all_window_panes))
-			return (0);
-		if (osdep_pane_init() != 0) {
-			pane_kq_disabled = 1;
-			return (0);
-		}
-	}
-
-	/* Closing the PTY also removes its filter, including on respawn. */
 	EV_SET(&change, wp->fd, EVFILT_READ,
 	    watch ? EV_ADD|EV_ONESHOT : EV_DELETE, 0, 0,
 	    (void *)(uintptr_t)wp->id);
-	do
-		result = kevent(pane_kq, &change, 1, NULL, 0, NULL);
-	while (result == -1 && errno == EINTR);
-	if (result == -1) {
-		wp->read_state = PANE_FALLBACK;
-		return (0);
-	}
-	if (watch)
-		bufferevent_disable(wp->event, EV_READ);
-	wp->read_state = watch ? PANE_QUEUED : PANE_DIRECT;
-	return (watch);
+	return (kevent(fd, &change, 1, NULL, 0, NULL));
 }
 #endif

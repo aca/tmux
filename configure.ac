@@ -100,8 +100,22 @@ AC_ARG_ENABLE(
 )
 if test "x$enable_darwin_kqueue" = xyes; then
 	case "$host_os" in
-		*darwin*) AC_DEFINE(ENABLE_DARWIN_KQUEUE) ;;
+		*darwin*) AC_DEFINE(ENABLE_PANE_POLL) ;;
 		*) AC_MSG_ERROR([--enable-darwin-kqueue requires macOS]) ;;
+	esac
+fi
+
+# Optional epoll for pane reads on Linux.
+AC_ARG_ENABLE(
+	linux-epoll,
+	AS_HELP_STRING(--enable-linux-epoll, use epoll for idle panes on Linux),
+	,
+	enable_linux_epoll=no
+)
+if test "x$enable_linux_epoll" = xyes; then
+	case "$host_os" in
+		*linux*) AC_DEFINE(ENABLE_PANE_POLL) ;;
+		*) AC_MSG_ERROR([--enable-linux-epoll requires Linux]) ;;
 	esac
 fi
 
@@ -1275,6 +1289,8 @@ AC_MSG_NOTICE([utf8proc: $utf8proc_version])
 AC_MSG_NOTICE([Zig ASCII fast paths: $enable_zig])
 if test "x$PLATFORM" = xdarwin; then
 	AC_MSG_NOTICE([kqueue for idle panes: $enable_darwin_kqueue])
+elif test "x$PLATFORM" = xlinux; then
+	AC_MSG_NOTICE([epoll for idle panes: $enable_linux_epoll])
 fi
 AC_MSG_NOTICE([])
 

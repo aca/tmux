@@ -42,10 +42,11 @@ The default build uses C. To use Zig for SIMD scanning and storage of
 printable ASCII, add --enable-zig to ./configure. Set ZIG to the compiler
 path if zig is outside PATH. Run make check to test the Zig routines.
 
-On macOS, add --enable-darwin-kqueue to monitor idle background panes
-with kqueue. This works with either C or Zig. Set EVENT_NOKQUEUE=1 when
-starting a new server to disable it. Use a clean build directory when
-switching build options.
+To group idle background panes on a single descriptor, add --enable-linux-epoll
+on Linux or --enable-darwin-kqueue on macOS. Both work with or without Zig.
+Set EVENT_NOEPOLL=1 on Linux or EVENT_NOKQUEUE=1 on macOS when starting a
+new server to disable grouping. Use a clean build directory when switching
+build options.
 
 * Contributing
 

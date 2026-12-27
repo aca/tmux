@@ -17,6 +17,9 @@
  */
 
 #include <sys/types.h>
+#ifdef ENABLE_PANE_POLL
+#include <sys/epoll.h>
+#endif
 #include <sys/stat.h>
 #include <sys/param.h>
 
@@ -78,15 +81,61 @@ osdep_get_cwd(int fd)
 	return (NULL);
 }
 
+#ifdef ENABLE_PANE_POLL
+static int	pane_epoll_disabled;
+#endif
+
 struct event_base *
 osdep_event_init(void)
 {
 	struct event_base	*base;
 
 	/* On Linux, epoll doesn't work on /dev/null (yes, really). */
+#ifdef ENABLE_PANE_POLL
+	pane_epoll_disabled = (getenv("EVENT_NOEPOLL") != NULL);
+#endif
 	setenv("EVENT_NOEPOLL", "1", 1);
 
 	base = event_init();
 	unsetenv("EVENT_NOEPOLL");
 	return (base);
 }
+
+#ifdef ENABLE_PANE_POLL
+int
+osdep_pane_poll_open(void)
+{
+	if (pane_epoll_disabled)
+		return (-1);
+	return (epoll_create1(EPOLL_CLOEXEC));
+}
+
+int
+osdep_pane_poll_wait(int fd)
+{
+	struct epoll_event	 ready[64];
+	uint64_t		 data;
+	int			 i, n;
+
+	n = epoll_wait(fd, ready, nitems(ready), 0);
+	for (i = 0; i < n; i++) {
+		data = ready[i].data.u64;
+		window_pane_poll_ready(data >> 32, (uint32_t)data);
+	}
+	return (n);
+}
+
+int
+osdep_pane_poll_update(int fd, struct window_pane *wp, int watch)
+{
+	struct epoll_event	 ev = { 0 };
+
+	if (!watch)
+		return (epoll_ctl(fd, EPOLL_CTL_DEL, wp->fd, NULL));
+
+	/* Keep both identifiers to reject stale events after a respawn. */
+	ev.events = EPOLLIN|EPOLLONESHOT;
+	ev.data.u64 = ((uint64_t)wp->id << 32)|(uint32_t)wp->fd;
+	return (epoll_ctl(fd, EPOLL_CTL_ADD, wp->fd, &ev));
+}
+#endif

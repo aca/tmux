@@ -1892,12 +1892,100 @@ window_pane_set_event(struct window_pane *wp)
 		fatalx("out of memory");
 	wp->ictx = input_init(wp, &wp->palette);
 
-#ifdef ENABLE_DARWIN_KQUEUE
+#ifdef ENABLE_PANE_POLL
 	/* A respawned pane has a new descriptor. */
 	wp->read_state = PANE_DIRECT;
 #endif
 	bufferevent_enable(wp->event, EV_READ|EV_WRITE);
 }
+
+#ifdef ENABLE_PANE_POLL
+/* Let libevent watch one descriptor for all idle background PTYs. */
+static int		pane_poll_fd = -1;
+static int		pane_poll_disabled;
+static struct event	pane_poll_event;
+
+/* Hand ready PTYs back to libevent for the next pass through the loop. */
+void
+window_pane_poll_ready(u_int id, int fd)
+{
+	struct window_pane	*wp;
+
+	wp = window_pane_find_by_id(id);
+	if (wp != NULL && wp->fd == fd && wp->read_state == PANE_QUEUED)
+		wp->read_state = PANE_READY;
+}
+
+static void
+window_pane_poll_callback(int fd, __unused short events, __unused void *arg)
+{
+	if (osdep_pane_poll_wait(fd) != -1 || errno == EINTR)
+		return;
+
+	/* The next server loop will re-enable each pane directly. */
+	log_debug("disabling pane polling: %s", strerror(errno));
+	event_del(&pane_poll_event);
+	close(pane_poll_fd);
+	pane_poll_fd = -1;
+	pane_poll_disabled = 1;
+}
+
+static int
+window_pane_poll_init(void)
+{
+	if ((pane_poll_fd = osdep_pane_poll_open()) == -1)
+		return (-1);
+	event_set(&pane_poll_event, pane_poll_fd, EV_READ|EV_PERSIST,
+	    window_pane_poll_callback, NULL);
+	if (fcntl(pane_poll_fd, F_SETFD, FD_CLOEXEC) == -1 ||
+	    event_add(&pane_poll_event, NULL) == -1) {
+		close(pane_poll_fd);
+		pane_poll_fd = -1;
+		return (-1);
+	}
+	log_debug("polling background panes on fd %d", pane_poll_fd);
+	return (0);
+}
+
+/* Return 1 if the shared descriptor is watching the pane. */
+int
+window_pane_poll(struct window_pane *wp, int enable)
+{
+	int	watch, result;
+
+	if (pane_poll_disabled || wp->read_state == PANE_FALLBACK)
+		return (0);
+
+	/* Keep interactive panes and ongoing bursts on the direct path. */
+	watch = enable && wp->read_state != PANE_READY &&
+	    (~wp->flags & PANE_ACTIVITY) &&
+	    (wp->visible_scenes == 0 || wp != wp->window->active);
+	if (watch == (wp->read_state != PANE_DIRECT))
+		return (watch);
+	if (pane_poll_fd == -1) {
+		if (RB_MIN(window_pane_tree, &all_window_panes) ==
+		    RB_MAX(window_pane_tree, &all_window_panes))
+			return (0);
+		if (window_pane_poll_init() != 0) {
+			pane_poll_disabled = 1;
+			return (0);
+		}
+	}
+
+	/* Closing the PTY also removes its filter, including on respawn. */
+	do
+		result = osdep_pane_poll_update(pane_poll_fd, wp, watch);
+	while (result == -1 && errno == EINTR);
+	if (result == -1) {
+		wp->read_state = PANE_FALLBACK;
+		return (0);
+	}
+	if (watch)
+		bufferevent_disable(wp->event, EV_READ);
+	wp->read_state = watch ? PANE_QUEUED : PANE_DIRECT;
+	return (watch);
+}
+#endif
 
 void
 window_pane_clear_resizes(struct window_pane *wp,

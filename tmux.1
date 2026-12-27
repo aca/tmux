@@ -9689,6 +9689,10 @@ Overridden by the
 and
 .Ic status\-keys
 options.
+.It Ev EVENT_NOEPOLL
+If set when starting a new server on Linux, disable the optional use of
+.Li epoll
+for idle background panes.
 .It Ev EVENT_NOKQUEUE
 If set when starting a new server on macOS, disable the optional use of
 .Li kqueue

@@ -1484,7 +1484,7 @@ struct window_pane {
 	char		*cmd_line;
 
 	int		 fd;
-#ifdef ENABLE_DARWIN_KQUEUE
+#ifdef ENABLE_PANE_POLL
 	enum { PANE_DIRECT, PANE_QUEUED, PANE_READY, PANE_FALLBACK } read_state;
 #endif
 	struct bufferevent *event;
@@ -3966,6 +3966,10 @@ struct window	*window_find_by_id(u_int);
 void		 window_update_activity(struct window *);
 struct window	*window_create(u_int, u_int, u_int, u_int);
 void		 window_pane_set_event(struct window_pane *);
+#ifdef ENABLE_PANE_POLL
+int		 window_pane_poll(struct window_pane *, int);
+void		 window_pane_poll_ready(u_int, int);
+#endif
 void		 window_pane_utmp_add(struct window_pane *);
 void		 window_pane_utmp_remove(struct window_pane *);
 void		 window_pane_wait_finish(struct window_pane *);
@@ -4418,8 +4422,10 @@ int		 utf8_cstrhas(const char *, const struct utf8_data *);
 char		*osdep_get_name(int, char *);
 char		*osdep_get_cwd(int);
 struct event_base *osdep_event_init(void);
-#ifdef ENABLE_DARWIN_KQUEUE
-int		 osdep_pane_read(struct window_pane *, int);
+#ifdef ENABLE_PANE_POLL
+int		 osdep_pane_poll_open(void);
+int		 osdep_pane_poll_wait(int);
+int		 osdep_pane_poll_update(int, struct window_pane *, int);
 #endif
 
 /* utf8-combined.c */
