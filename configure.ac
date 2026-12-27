@@ -91,12 +91,15 @@ if test "x$enable_zig" = xyes; then
 fi
 AM_CONDITIONAL(ENABLE_ZIG, test "x$enable_zig" = xyes)
 
-# Optional kqueue for pane reads on macOS.
+# Group idle PTYs on platforms with a native pane poller.
 AC_ARG_ENABLE(
 	darwin-kqueue,
-	AS_HELP_STRING(--enable-darwin-kqueue, use kqueue for idle panes on macOS),
+	AS_HELP_STRING(--disable-darwin-kqueue, disable idle pane kqueue on macOS),
 	,
-	enable_darwin_kqueue=no
+	[case "$host_os" in
+		*darwin*) enable_darwin_kqueue=yes ;;
+		*) enable_darwin_kqueue=no ;;
+	esac]
 )
 if test "x$enable_darwin_kqueue" = xyes; then
 	case "$host_os" in
@@ -105,12 +108,14 @@ if test "x$enable_darwin_kqueue" = xyes; then
 	esac
 fi
 
-# Optional epoll for pane reads on Linux.
 AC_ARG_ENABLE(
 	linux-epoll,
-	AS_HELP_STRING(--enable-linux-epoll, use epoll for idle panes on Linux),
+	AS_HELP_STRING(--disable-linux-epoll, disable epoll for idle panes on Linux),
 	,
-	enable_linux_epoll=no
+	[case "$host_os" in
+		*linux*) enable_linux_epoll=yes ;;
+		*) enable_linux_epoll=no ;;
+	esac]
 )
 if test "x$enable_linux_epoll" = xyes; then
 	case "$host_os" in

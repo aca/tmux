@@ -42,11 +42,11 @@ The default build uses C. To use Zig for SIMD scanning and storage of
 printable ASCII, add --enable-zig to ./configure. Set ZIG to the compiler
 path if zig is outside PATH. Run make check to test the Zig routines.
 
-To group idle background panes on a single descriptor, add --enable-linux-epoll
-on Linux or --enable-darwin-kqueue on macOS. Both work with or without Zig.
-Set EVENT_NOEPOLL=1 on Linux or EVENT_NOKQUEUE=1 on macOS when starting a
-new server to disable grouping. Use a clean build directory when switching
-build options.
+By default, tmux groups idle background panes on one descriptor using epoll
+on Linux and kqueue on macOS. Both work with or without Zig. To disable
+grouping, pass --disable-linux-epoll or --disable-darwin-kqueue to ./configure,
+or set EVENT_NOEPOLL=1 on Linux or EVENT_NOKQUEUE=1 on macOS when starting a
+new server. Use a clean build directory when switching build options.
 
 * Contributing
 
