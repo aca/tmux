@@ -5925,6 +5925,8 @@ Update the status line every
 .Ar interval
 seconds.
 By default, updates will occur every 15 seconds.
+Clients using the same interval share a timer, so the first periodic
+update after attaching may occur sooner.
 A setting of zero disables redrawing at interval.
 .It Xo Ic status\-justify
 .Op Cm left | centre | right | absolute\-centre
@@ -7793,7 +7795,7 @@ The following variables are available, where appropriate:
 .It Li "cursor_x" Ta "" Ta "Cursor X position in pane"
 .It Li "cursor_y" Ta "" Ta "Cursor Y position in pane"
 .It Li "history_added" Ta "" Ta "Number of lines scrolled into pane history"
-.It Li "history_bytes" Ta "" Ta "Number of bytes in window history"
+.It Li "history_bytes" Ta "" Ta "Bytes used by the grid and its history after any idle compaction"
 .It Li "history_collected" Ta "" Ta "Number of oldest pane history lines discarded at the history limit"
 .It Li "history_generation" Ta "" Ta "Generation incremented when pane history is cleared or reflowed"
 .It Li "history_limit" Ta "" Ta "Maximum window history lines"

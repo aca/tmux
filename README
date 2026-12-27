@@ -38,7 +38,8 @@ autoconf, automake and pkg-config:
 	$ ./configure && make
 	$ sudo make install
 
-Native builds use Zig SIMD for printable ASCII when zig is available.
+Native builds use Zig SIMD for printable ASCII and terminal control
+strings when zig is available.
 Set ZIG to the compiler path if it is outside PATH. Pass --enable-zig to
 require Zig or --disable-zig to use C only. Run make check to test the
 Zig routines.

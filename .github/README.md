@@ -54,8 +54,9 @@ sh autogen.sh
 
 ### Zig SIMD acceleration
 
-Native builds use Zig SIMD to scan printable ASCII and write compact grid
-cells when `zig` is available. Set `ZIG` to the compiler path if it is
+Native builds use Zig SIMD to scan printable ASCII and terminal control
+strings and to write compact grid cells when `zig` is available.
+Set `ZIG` to the compiler path if it is
 outside `PATH`. Pass `--enable-zig` to require Zig or `--disable-zig` to use
 C only. Run `make check` for the Zig tests and `make -C regress` for the
 tmux regression suite.
