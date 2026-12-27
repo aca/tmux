@@ -2444,6 +2444,7 @@ window_pane_paste(struct window_pane *wp, key_code key, char *buf, size_t len)
 
 	if (!KEYC_IS_PASTE(key) || (wp->screen->mode & MODE_BRACKETPASTE)) {
 		log_debug("%s: %.*s", __func__, (int)len, buf);
+		screen_write_expect_reply(wp);
 		bufferevent_write(wp->event, buf, len);
 	}
 
@@ -2478,6 +2479,7 @@ window_pane_key(struct window_pane *wp, struct client *c, struct session *s,
 	if (wp->fd == -1 || wp->flags & PANE_INPUTOFF)
 		return (0);
 
+	screen_write_expect_reply(wp);
 	if (input_key_pane(wp, key, m) != 0)
 		return (-1);
 

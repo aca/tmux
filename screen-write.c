@@ -23,6 +23,17 @@
 
 #include "tmux.h"
 
+/*
+ * Delays between batches of pane output in microseconds. Continuous output
+ * uses the longer delay, just over a frame at 60 Hz, so that updates a terminal
+ * would never show are not sent. Replies to input use the shorter one.
+ */
+#define SCREEN_WRITE_BATCH_DELAY 5000
+#define SCREEN_WRITE_FRAME_DELAY 17000
+
+/* Time to expect a reply after input in milliseconds. */
+#define SCREEN_WRITE_REPLY_TIME 50
+
 static struct screen_write_citem *screen_write_collect_trim(
 		    struct screen_write_ctx *, struct screen_write_citem *,
 		    u_int);
@@ -44,7 +55,7 @@ static void	screen_write_clear_cell(struct screen_write_ctx *, u_int,
 static int	screen_write_combine(struct screen_write_ctx *,
 		    const struct grid_cell *);
 static void	screen_write_flush_pending(struct window_pane *);
-static void	screen_write_start_batch(struct window_pane *);
+static void	screen_write_start_batch(struct window_pane *, u_int);
 
 struct screen_write_citem {
 	u_int				x;
@@ -540,7 +551,7 @@ screen_write_stop(struct screen_write_ctx *ctx)
 		if (!event_initialized(&wp->write_timer) ||
 		    !evtimer_pending(&wp->write_timer, NULL))
 			screen_write_flush_pending(wp);
-		screen_write_start_batch(wp);
+		screen_write_start_batch(wp, SCREEN_WRITE_BATCH_DELAY);
 	}
 }
 
@@ -564,24 +575,42 @@ screen_write_batch_callback(__unused int fd, __unused short events, void *arg)
 	struct window_pane	*wp = arg;
 	struct screen		*s = &wp->base;
 	int			 pending = 0;
+	u_int			 delay = SCREEN_WRITE_FRAME_DELAY;
 
 	if (s->write_start != s->write_end || s->scroll_lines != 0)
 		pending = 1;
 	screen_write_flush_batch(wp);
-	if (pending && (~s->mode & MODE_SYNC) && screen_write_can_batch(wp))
-		screen_write_start_batch(wp);
+	if (pending && (~s->mode & MODE_SYNC) && screen_write_can_batch(wp)) {
+		if (get_timer() < wp->interactive_until)
+			delay = SCREEN_WRITE_BATCH_DELAY;
+		screen_write_start_batch(wp, delay);
+	}
 }
 
 /* Start batch timer. */
 static void
-screen_write_start_batch(struct window_pane *wp)
+screen_write_start_batch(struct window_pane *wp, u_int delay)
 {
-	struct timeval	 tv = { .tv_usec = 5000 };
+	struct timeval	 tv = { .tv_usec = delay };
 
 	if (!event_initialized(&wp->write_timer))
 		evtimer_set(&wp->write_timer, screen_write_batch_callback, wp);
 	if (!evtimer_pending(&wp->write_timer, NULL))
 		evtimer_add(&wp->write_timer, &tv);
+}
+
+/*
+ * Input has been sent to the pane. Do not make the reply wait for a batch that
+ * was already running and use short batches until the pane has had time to
+ * reply.
+ */
+void
+screen_write_expect_reply(struct window_pane *wp)
+{
+	wp->interactive_until = get_timer() + SCREEN_WRITE_REPLY_TIME;
+	if (event_initialized(&wp->write_timer) &&
+	    evtimer_pending(&wp->write_timer, NULL))
+		screen_write_flush_batch(wp);
 }
 
 /* Flush before operations which cannot be collected. */
