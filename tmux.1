@@ -5284,6 +5284,9 @@ Maximum total bytes for all stored images.
 .It Ic input\-buffer\-size Ar bytes
 Maximum of bytes allowed to read in escape and control sequences.
 Once reached, the sequence will be discarded.
+OSC 52 clipboard transfers, including those wrapped for passthrough, use
+a separate limit of 4 MiB of clipboard data before Base64 encoding.
+Larger clipboard transfers are ignored.
 .It Ic message\-limit Ar number
 Set the number of error or information messages to save in the message log for
 each client.

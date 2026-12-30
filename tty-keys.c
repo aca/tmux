@@ -837,6 +837,42 @@ tty_keys_apply(struct tty *tty, const char *buf, struct tty_key_parse *kp)
 	}
 }
 
+/*
+ * A clipboard reply may span thousands of tty reads. Keep fragments out
+ * of the key buffer so that we scan each byte once. Drain oversized
+ * replies through their terminator without treating them as keystrokes.
+ */
+static int
+tty_keys_clipboard_fragment(struct tty *tty, const char *buf, size_t len)
+{
+	size_t	i, size;
+	int	done = 0;
+
+	for (i = 0; i < len; i++) {
+		if (buf[i] == '\007' || (tty->clipboard_escape && buf[i] == '\\')) {
+			done = 1;
+			i++;
+			break;
+		}
+		tty->clipboard_escape = (buf[i] == '\033');
+	}
+	if (EVBUFFER_LENGTH(tty->clipboard_in) + i > OSC52_MAX_FRAME)
+		tty->clipboard_discard = 1;
+	if (!tty->clipboard_discard)
+		evbuffer_add(tty->clipboard_in, buf, i);
+	evbuffer_drain(tty->in, i);
+	if (!done)
+		return (0);
+	if (!tty->clipboard_discard)
+		tty_keys_clipboard(tty, EVBUFFER_DATA(tty->clipboard_in),
+		    EVBUFFER_LENGTH(tty->clipboard_in), &size, 1);
+	evbuffer_free(tty->clipboard_in);
+	tty->clipboard_in = NULL;
+	evtimer_del(&tty->key_timer);
+	tty->flags &= ~TTY_TIMER;
+	return (1);
+}
+
 /* Process at least one key in the buffer. Return 0 if no keys present. */
 int
 tty_keys_next(struct tty *tty)
@@ -875,6 +911,9 @@ tty_keys_next(struct tty *tty)
 		if (t - c->paste_time > CLIENT_PASTE_TIME_LIMIT)
 			c->flags &= ~(CLIENT_BRACKETPASTE|CLIENT_ASSUMEPASTE);
 	}
+
+	if (tty->clipboard_in != NULL)
+		return (tty_keys_clipboard_fragment(tty, buf, len));
 
 first_key:
 	/* Try to lookup complete key. */
@@ -971,6 +1010,22 @@ first_key:
 
 partial_key:
 	log_debug("%s: partial key %.*s", c->name, (int)len, buf);
+
+	if (!(c->flags & CLIENT_BRACKETPASTE) && len >= 5 &&
+	    memcmp(buf, "\033]52;", 5) == 0) {
+		tty->clipboard_in = evbuffer_new();
+		if (tty->clipboard_in == NULL)
+			fatalx("evbuffer_new failed");
+		tty->clipboard_discard = tty->clipboard_escape = 0;
+		if (tty->flags & TTY_TIMER)
+			evtimer_del(&tty->key_timer);
+		evtimer_set(&tty->key_timer, tty_keys_callback, tty);
+		tv.tv_sec = OSC52_TIMEOUT;
+		tv.tv_usec = 0;
+		evtimer_add(&tty->key_timer, &tv);
+		tty->flags |= TTY_TIMER;
+		return (tty_keys_clipboard_fragment(tty, buf, len));
+	}
 
 	/* If timer is going, check for expiration. */
 	if (tty->flags & TTY_TIMER) {
@@ -1075,6 +1130,11 @@ tty_keys_callback(__unused int fd, __unused short events, void *data)
 {
 	struct tty	*tty = data;
 
+	if (tty->clipboard_in != NULL) {
+		evbuffer_free(tty->clipboard_in);
+		tty->clipboard_in = NULL;
+		tty->flags &= ~TTY_TIMER;
+	}
 	if (tty->flags & TTY_TIMER) {
 		while (tty_keys_next(tty))
 			;
@@ -1421,6 +1481,8 @@ tty_keys_clipboard(struct tty *tty, const char *buf, size_t len, size_t *size,
 	buf++;
 	end--;
 
+	if (end > OSC52_MAX_BASE64)
+		return (0);
 	/* It has to be a string so copy it. */
 	copy = xmalloc(end + 1);
 	memcpy(copy, buf, end);
@@ -1431,7 +1493,7 @@ tty_keys_clipboard(struct tty *tty, const char *buf, size_t len, size_t *size,
 	out = xmalloc(needed);
 	outlen = b64_pton(copy, out, needed);
 	free(copy);
-	if (outlen == -1)
+	if (outlen == -1 || outlen > OSC52_MAX_BYTES)
 		goto out;
 	log_debug("%s: %.*s", __func__, outlen, out);
 

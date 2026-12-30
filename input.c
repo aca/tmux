@@ -1508,15 +1508,25 @@ input_parameter(struct input_ctx *ictx)
 static int
 input_input(struct input_ctx *ictx)
 {
-	size_t available;
+	size_t		 available, limit;
+	const char	*buf = (const char *)ictx->input_buf;
 
 	available = ictx->input_space;
-	while (ictx->input_len + 1 >= available) {
-		available *= 2;
-		if (available > input_buffer_size) {
+	if (ictx->input_len + 1 >= available) {
+		if (ictx->flags & INPUT_DISCARD)
+			return (0);
+		limit = input_buffer_size;
+		if ((ictx->state == &input_state_osc_string &&
+		    strncmp(buf, "52;", 3) == 0) ||
+		    ((ictx->state == &input_state_dcs_handler ||
+		    ictx->state == &input_state_dcs_escape) &&
+		    strncmp(buf, "tmux;\033]52;", 10) == 0))
+			limit = OSC52_MAX_FRAME;
+		if (available >= limit) {
 			ictx->flags |= INPUT_DISCARD;
 			return (0);
 		}
+		available = available > limit / 2 ? limit : available * 2;
 		ictx->input_buf = xrealloc(ictx->input_buf, available);
 		ictx->input_space = available;
 	}
@@ -3007,6 +3017,33 @@ not_recognized:
 	return (0);
 }
 
+/* Check the payload size without decoding a raw tmux passthrough. */
+static int
+input_osc52_too_large(const u_char *buf, size_t len)
+{
+	const u_char	*data;
+	size_t		 size;
+
+	if (len < 5 || memcmp(buf, "\033]52;", 5) != 0)
+		return (0);
+	data = memchr(buf + 5, ';', len - 5);
+	if (data == NULL)
+		return (0);
+	data++;
+	size = len - (data - buf);
+	if (size >= 2 && memcmp(data + size - 2, "\033\\", 2) == 0)
+		size -= 2;
+	else if (size != 0 && data[size - 1] == '\007')
+		size--;
+
+	/* Adjacent decoded sizes may only differ in Base64 padding. */
+	if (size > OSC52_MAX_BASE64)
+		return (1);
+	while (size != 0 && data[size - 1] == '=')
+		size--;
+	return (size * 3 / 4 > OSC52_MAX_BYTES);
+}
+
 /* DCS terminator (ST) received. */
 static int
 input_dcs_dispatch(struct input_ctx *ictx)
@@ -3068,6 +3105,9 @@ input_dcs_dispatch(struct input_ctx *ictx)
 	log_debug("%s: \"%s\"", __func__, buf);
 
 	if (len >= prefixlen && strncmp(buf, prefix, prefixlen) == 0) {
+		if (len > OSC52_MAX_BASE64 &&
+		    input_osc52_too_large(buf + prefixlen, len - prefixlen))
+			return (0);
 		screen_write_rawstring(sctx, buf + prefixlen, len - prefixlen,
 		    allow_passthrough == 2);
 	}
@@ -4038,7 +4078,7 @@ input_clipboard_format(const char *buf, size_t len,
 	int		 outlen;
 
 	if (buf != NULL && len != 0) {
-		if (len > ((size_t)INT_MAX / 4 - 4) * 3)
+		if (len > OSC52_MAX_BYTES)
 			return (NULL);
 		b64len = 4 * ((len + 2) / 3) + 1;
 	}
@@ -4125,9 +4165,13 @@ input_osc_52(struct input_ctx *ictx, const char *p)
 	if (strcmp(data, "?") == 0)
 		input_osc_52_reply(ictx, clip[0]);
 	else {
-		len = ((strlen(data) + 3) / 4) * 3;
+		len = strlen(data);
+		if (len > OSC52_MAX_BASE64)
+			return;
+		len = ((len + 3) / 4) * 3;
 		out = xmalloc(len);
-		if ((outlen = b64_pton(data, out, len)) == -1) {
+		outlen = b64_pton(data, out, len);
+		if (outlen == -1 || outlen > OSC52_MAX_BYTES) {
 			free(out);
 			return;
 		}
@@ -4199,7 +4243,8 @@ input_request_timer_callback(__unused int fd, __unused short events, void *arg)
 			input_free_request(ir);
 			continue;
 		}
-		if (t - ir->t >= INPUT_REQUEST_TIMEOUT) {
+		if (t - ir->t >= (ir->type == INPUT_REQUEST_CLIPBOARD ?
+		    OSC52_TIMEOUT * 1000 : INPUT_REQUEST_TIMEOUT)) {
 			input_free_request(ir);
 			continue;
 		}

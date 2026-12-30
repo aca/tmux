@@ -14,6 +14,7 @@ TERM=screen
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 
 python3 - "$TEST_TMUX" <<'PY'
+import base64
 import os
 import select
 import shlex
@@ -181,6 +182,24 @@ try:
                         # or leak raw bytes after delivering the payload.
                         os.write(fd, b"Z")
                         wait_pane(b"Z", context)
+
+        # 4 MiB and 4 MiB + 1 have equal wire lengths. Ignore the oversized
+        # reply completely and keep the request open for the valid one.
+        limit = 4 * 1024 * 1024
+        def frame(n):
+            return b"\033]52;c;" + base64.b64encode(b"x" * n) + b"\007"
+        good = frame(limit)
+        respawn("stty raw -echo; printf '\\033]52;c;?\\007'; "
+            "head -c %d >%s; exec cat -v" % (len(good), shlex.quote(output)), output)
+        read_until(fd, b"]52;")
+        for packet in (frame(limit + 64), frame(limit + 1), good):
+            view = memoryview(packet)
+            while view:
+                assert select.select([], [fd], [], 5)[1], "clipboard write stalled"
+                view = view[os.write(fd, view[:65536]):]
+        assert wait_file(output, len(good)) == good, "clipboard reply size limit"
+        os.write(fd, b"Z")
+        wait_pane(b"Z", "large clipboard reply")
 
         colour_value = 1
         for colour in (10, 11):

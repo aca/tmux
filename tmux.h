@@ -1955,6 +1955,9 @@ struct tty {
 	struct client	*client;
 	struct event	 start_timer;
 	struct event	 clipboard_timer;
+	struct evbuffer *clipboard_in;
+	int		 clipboard_discard;
+	int		 clipboard_escape;
 	char		*program_status_last;
 	time_t		 last_requests;
 
@@ -3683,6 +3686,11 @@ void	 recalculate_sizes_now(int);
 
 /* input.c */
 #define INPUT_BUF_DEFAULT_SIZE 1048576
+/* OSC 52 carries Base64, plus selectors, terminators and tmux DCS framing. */
+#define OSC52_MAX_BYTES (4 * 1024 * 1024)
+#define OSC52_MAX_BASE64 (4 * ((OSC52_MAX_BYTES + 2) / 3))
+#define OSC52_MAX_FRAME (OSC52_MAX_BASE64 + 64)
+#define OSC52_TIMEOUT 5 /* seconds */
 struct input_ctx *input_init(struct window_pane *, struct colour_palette *);
 void	 input_free(struct input_ctx *);
 void	 input_reset(struct input_ctx *, int);

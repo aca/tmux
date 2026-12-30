@@ -623,6 +623,10 @@ tty_close(struct tty *tty)
 #ifdef ENABLE_IMAGES
 		image_tty_free(tty, 0);
 #endif
+		if (tty->clipboard_in != NULL) {
+			evbuffer_free(tty->clipboard_in);
+			tty->clipboard_in = NULL;
+		}
 		evbuffer_free(tty->in);
 		event_del(&tty->event_in);
 		evbuffer_free(tty->out);
@@ -2114,7 +2118,7 @@ tty_set_selection(struct tty *tty, const char *clip, const char *buf,
 
 	if (~tty->flags & TTY_STARTED)
 		return;
-	if (!tty_term_has(tty->term, TTYC_MS))
+	if (len > OSC52_MAX_BYTES || !tty_term_has(tty->term, TTYC_MS))
 		return;
 
 	size = 4 * ((len + 2) / 3) + 1; /* storage for base64 */
