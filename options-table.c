@@ -1572,6 +1572,31 @@ const struct options_table_entry options_table[] = {
 	  .text = "Style of the cursor in copy mode."
 	},
 
+	{ .name = "jump-hint-keys",
+	  .type = OPTIONS_TABLE_STRING,
+	  .scope = OPTIONS_TABLE_WINDOW,
+	  .default_str = "asdfghjklqwertyuiopzxcvbnm",
+	  .text = "Keys used for jump hints in copy mode."
+	},
+
+	{ .name = "jump-hint-style",
+	  .type = OPTIONS_TABLE_STRING,
+	  .scope = OPTIONS_TABLE_WINDOW,
+	  .default_str = "bg=yellow,fg=black,bold",
+	  .flags = OPTIONS_TABLE_IS_STYLE,
+	  .separator = ",",
+	  .text = "Style of jump hints in copy mode."
+	},
+
+	{ .name = "jump-hint-prefix-style",
+	  .type = OPTIONS_TABLE_STRING,
+	  .scope = OPTIONS_TABLE_WINDOW,
+	  .default_str = "bg=red,fg=black,bold",
+	  .flags = OPTIONS_TABLE_IS_STYLE,
+	  .separator = ",",
+	  .text = "Style of the leading keys of jump hints in copy mode."
+	},
+
 	{ .name = "copy-mode-match-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,

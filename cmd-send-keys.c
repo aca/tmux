@@ -99,6 +99,9 @@ cmd_send_keys_inject_key(struct cmdq_item *item, struct cmdq_item *after,
 			return (NULL);
 		return (item);
 	}
+	if (wme->mode->key_filter != NULL &&
+	    wme->mode->key_filter(wme, key & ~KEYC_MASK_FLAGS))
+		return (after);
 	table = key_bindings_get_table(wme->mode->key_table(wme), 1);
 
 	bd = key_bindings_get(table, key & ~KEYC_MASK_FLAGS);

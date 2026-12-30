@@ -320,6 +320,8 @@ Choose which buffer to paste interactively from a list.
 List all key bindings.
 .It D
 Choose a client to detach.
+.It J
+Enter copy mode and show jump hints for visible words.
 .It L
 Switch the attached client back to the last session.
 .It \&[
@@ -2192,6 +2194,26 @@ Jump backwards to the specified text.
 (emacs: f)
 .Xc
 Jump forward to the specified text.
+.It Xo
+.Ic jump\-hint
+.Op Ar pattern
+(vi: M-j)
+(emacs: M-j)
+.Xc
+Show a key label at the start of each visible word separated by whitespace.
+If
+.Ar pattern
+is given, label nonempty matches of this extended regular expression on
+each visible screen row instead.
+Type a label to move the copy cursor to the match, extending any active
+selection.
+Each key narrows the matches and shows the remaining keys.
+Where labels would overlap, only the keys that fit are shown.
+Press Escape or an unmatched key to cancel and stay in copy mode.
+The following binding jumps to numbers in vi copy mode.
+.Bd -literal -offset indent
+bind -T copy-mode-vi M-n send -X jump-hint '[0-9]+'
+.Ed
 .It Xo
 .Ic jump\-reverse
 (vi: ,)
@@ -6160,6 +6182,19 @@ The format is expanded once for areas inside the window with
 set, and once for areas outside the window with
 .Ql is_outside
 set.
+.Pp
+.It Ic jump\-hint\-keys Ar string
+Set the keys used to label matches for
+.Ic jump\-hint
+in copy mode.
+At least two distinct printable ASCII characters other than space are needed.
+Duplicate and unsupported characters are ignored.
+.Pp
+.It Ic jump\-hint\-prefix\-style Ar style
+Set the style of all but the final key of each jump hint.
+.Pp
+.It Ic jump\-hint\-style Ar style
+Set the style of the final key of each jump hint.
 .Pp
 .It Ic main\-pane\-height Ar height
 .It Ic main\-pane\-width Ar width

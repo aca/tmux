@@ -28,6 +28,7 @@
 
 struct window_copy_mode_data;
 
+static int	window_copy_hint_key(struct window_mode_entry *, key_code);
 static const char *window_copy_key_table(struct window_mode_entry *);
 static void	window_copy_command(struct window_mode_entry *, struct client *,
 		    struct session *, struct winlink *, struct args *,
@@ -203,6 +204,7 @@ const struct window_mode window_copy_mode = {
 	.free = window_copy_free,
 	.resize = window_copy_resize,
 	.style_changed = window_copy_style_changed,
+	.key_filter = window_copy_hint_key,
 	.key_table = window_copy_key_table,
 	.command = window_copy_command,
 	.formats = window_copy_formats,
@@ -216,6 +218,7 @@ const struct window_mode window_view_mode = {
 	.free = window_copy_free,
 	.resize = window_copy_resize,
 	.style_changed = window_copy_style_changed,
+	.key_filter = window_copy_hint_key,
 	.key_table = window_copy_key_table,
 	.command = window_copy_command,
 	.formats = window_copy_formats,
@@ -268,6 +271,17 @@ struct window_copy_cmd_state {
 	struct client			*c;
 	struct session			*s;
 	struct winlink			*wl;
+};
+
+/* Sorted targets with a contiguous range for the current key prefix. */
+struct window_copy_hints {
+	char		 keys['~' - ' ' + 1];
+	u_int		 top;		/* first visible backing row */
+	u_int		 base;
+	u_int		 first, end;
+	u_int		 step;		/* targets per next key */
+	u_int		*rows;		/* first target on each row */
+	u_int		*columns;
 };
 
 /*
@@ -364,6 +378,8 @@ struct window_copy_mode_data {
 	u_int		 mx;		/* mark position */
 	u_int		 my;
 	int		 showmark;
+
+	struct window_copy_hints *hints;
 
 	int		 searchtype;
 	int		 searchdirection;
@@ -723,6 +739,17 @@ window_copy_view_init(struct window_mode_entry *wme,
 }
 
 static void
+window_copy_clear_hints(struct window_copy_mode_data *data)
+{
+	if (data->hints == NULL)
+		return;
+	free(data->hints->rows);
+	free(data->hints->columns);
+	free(data->hints);
+	data->hints = NULL;
+}
+
+static void
 window_copy_free(struct window_mode_entry *wme)
 {
 	struct window_copy_mode_data	*data = wme->data;
@@ -730,6 +757,7 @@ window_copy_free(struct window_mode_entry *wme)
 	evtimer_del(&data->dragtimer);
 	evtimer_del(&data->refresh_timer);
 
+	window_copy_clear_hints(data);
 	free(data->searchmark);
 	free(data->searchpos);
 	free(data->searchstr);
@@ -795,6 +823,11 @@ window_copy_vadd(struct window_pane *wp, int parse, const char *fmt, va_list ap)
 	screen_write_stop(&backing_ctx);
 
 	data->oy += screen_hsize(data->backing) - old_hsize;
+	if (data->hints != NULL) {
+		window_copy_clear_hints(data);
+		window_copy_redraw_screen(wme);
+		return;
+	}
 
 	screen_write_start_pane(&ctx, wp, &data->screen);
 
@@ -1265,6 +1298,7 @@ window_copy_size_changed(struct window_mode_entry *wme)
 	int				 search = (data->searchmark != NULL);
 	int				 searchindex = data->searchindex;
 
+	window_copy_clear_hints(data);
 	window_copy_clear_marks(wme);
 	data->searchindex = searchindex;
 	window_copy_clear_selection(wme);
@@ -3087,6 +3121,198 @@ window_copy_cmd_jump_forward(struct window_copy_cmd_state *cs)
 	return (WINDOW_COPY_CMD_MOVE);
 }
 
+/* Collect matches one visible row at a time, mapping byte offsets to cells. */
+static void
+window_copy_collect_hints(struct window_copy_mode_data *data, regex_t *re)
+{
+	struct window_copy_hints	*h = data->hints;
+	struct grid			*gd = data->backing->grid;
+	struct grid_cell		 gc;
+	char				*buf;
+	u_int				 sx = screen_size_x(&data->screen);
+	u_int				 sy = screen_size_y(&data->screen);
+	u_int				 x, y, py, limit, n = 0, space = 0;
+	u_int				*offset, len, pos, start, end;
+	regmatch_t			 match;
+
+	h->top = gd->hsize - data->oy;
+	h->rows = xcalloc(sy + 1, sizeof *h->rows);
+	buf = xcalloc(sx + 1, UTF8_SIZE);
+	offset = xcalloc(sx + 1, sizeof *offset);
+	for (y = 0; y < sy; y++) {
+		py = h->top + y;
+		limit = grid_line_length(gd, py);
+		if (limit > data->ox + sx - data->line_width)
+			limit = data->ox + sx - data->line_width;
+		len = 0;
+		for (x = data->ox; x < limit; x++) {
+			offset[x] = len;
+			grid_get_cell(gd, x, py, &gc);
+			if (gc.flags & GRID_FLAG_PADDING)
+				continue;
+			if (gc.flags & GRID_FLAG_TAB)
+				buf[len++] = '\t';
+			else if (x + gc.data.width <= limit) {
+				memcpy(buf + len, gc.data.data, gc.data.size);
+				len += gc.data.size;
+			}
+		}
+		offset[x] = len;
+		buf[len] = '\0';
+		x = data->ox;
+		pos = 0;
+		while (pos < len && regexec(re, buf + pos, 1, &match,
+		    pos == 0 ? 0 : REG_NOTBOL) == 0) {
+			start = pos + match.rm_so;
+			end = pos + match.rm_eo;
+			while (x < limit && offset[x + 1] <= start)
+				x++;
+			if (x == limit)
+				break;
+			if (start != end) {
+				if (n == space) {
+					space = space == 0 ? 64 : space * 2;
+					h->columns = xreallocarray(h->columns,
+					    space, sizeof *h->columns);
+				}
+				h->columns[n++] = x;
+			}
+			/* Advance by at least one complete cell. */
+			do
+				x++;
+			while (x < limit && offset[x] < end);
+			pos = offset[x];
+		}
+		h->rows[y + 1] = n;
+	}
+	free(offset);
+	free(buf);
+	h->end = n;
+}
+
+static enum window_copy_cmd_action
+window_copy_cmd_jump_hint(struct window_copy_cmd_state *cs)
+{
+	struct window_copy_mode_data	*data = cs->wme->data;
+	struct options			*oo = cs->wme->wp->window->options;
+	struct window_copy_hints	*h;
+	const char			*pattern = args_string(cs->wargs, 0);
+	const char			*keys;
+	regex_t				 re;
+
+	window_copy_update_view(cs->wme);
+	h = data->hints = xcalloc(1, sizeof *h);
+	keys = options_get_string(oo, "jump-hint-keys");
+	for (; *keys != '\0'; keys++) {
+		if (*keys > ' ' && *keys <= '~' &&
+		    strchr(h->keys, *keys) == NULL)
+			h->keys[h->base++] = *keys;
+	}
+	if (h->base < 2) {
+		if (cs->c != NULL)
+			status_message_set(cs->c, -1, 1, 0, 0,
+			    "jump-hint-keys needs at least two distinct keys");
+		goto fail;
+	}
+	if (pattern == NULL)
+		pattern = "[^[:space:]]+";
+	if (regcomp(&re, pattern, REG_EXTENDED) != 0) {
+		if (cs->c != NULL)
+			status_message_set(cs->c, -1, 1, 0, 0,
+			    "invalid jump-hint regular expression");
+		goto fail;
+	}
+
+	window_copy_collect_hints(data, &re);
+	regfree(&re);
+	if (h->end == 0)
+		goto fail;
+
+	/* Use the shortest fixed length that can label every target. */
+	h->step = 1;
+	while (h->step <= (h->end - 1) / h->base)
+		h->step *= h->base;
+	return (WINDOW_COPY_CMD_REDRAW);
+
+fail:
+	window_copy_clear_hints(data);
+	return (WINDOW_COPY_CMD_REDRAW);
+}
+
+static int
+window_copy_hint_key(struct window_mode_entry *wme, key_code key)
+{
+	struct window_copy_mode_data	*data = wme->data;
+	struct window_copy_hints	*h = data->hints;
+	const char			*p;
+	u_int				 i, x, y;
+
+	if (h == NULL || KEYC_IS_MOUSE(key))
+		return (0);
+	if (key <= ' ' || key > '~' || (p = strchr(h->keys, key)) == NULL)
+		goto cancel;
+	i = p - h->keys;
+	if (i > (h->end - h->first - 1) / h->step)
+		goto cancel;
+	h->first += i * h->step;
+	if (h->step != 1) {
+		if (h->end - h->first > h->step)
+			h->end = h->first + h->step;
+		h->step /= h->base;
+		window_copy_redraw_screen(wme);
+		return (1);
+	}
+
+	x = h->columns[h->first];
+	for (y = 0; h->rows[y + 1] <= h->first; y++)
+		/* nothing */;
+	window_copy_clear_hints(data);
+	window_copy_update_cursor(wme, x, y, 0);
+	window_copy_update_selection(wme, 1, 0);
+	window_copy_redraw_screen(wme);
+	return (1);
+
+cancel:
+	window_copy_clear_hints(data);
+	window_copy_redraw_screen(wme);
+	return (1);
+}
+
+static void
+window_copy_write_hints(struct window_mode_entry *wme,
+    struct screen_write_ctx *ctx, struct format_tree *ft, u_int y)
+{
+	struct window_copy_mode_data	*data = wme->data;
+	struct window_copy_hints	*h = data->hints;
+	struct options			*oo = wme->wp->window->options;
+	struct grid_cell		 prefix, last;
+	u_int				 i = h->rows[y], end = h->rows[y + 1];
+	u_int				 x, limit, step, digit;
+
+	if (i < h->first)
+		i = h->first;
+	if (end > h->end)
+		end = h->end;
+	if (i >= end)
+		return;
+	style_apply(&prefix, oo, "jump-hint-prefix-style", ft);
+	style_apply(&last, oo, "jump-hint-style", ft);
+	for (; i < end; i++) {
+		x = h->columns[i] - data->ox + data->line_width;
+		limit = screen_size_x(&data->screen);
+		if (i + 1 < end)
+			limit = h->columns[i + 1] - data->ox + data->line_width;
+		screen_write_cursormove(ctx, x, y, 0);
+		/* Reveal further digits as neighbouring matches disappear. */
+		for (step = h->step; step != 0 && x < limit; step /= h->base) {
+			digit = (i / step) % h->base;
+			screen_write_putc(ctx, step == 1 ? &last : &prefix,
+			    h->keys[digit]);
+			x++;
+		}
+	}
+}
+
 static enum window_copy_cmd_action
 window_copy_cmd_jump_to_backward(struct window_copy_cmd_state *cs)
 {
@@ -3430,11 +3656,11 @@ window_copy_refresh_timer(__unused int fd, __unused short events, void *arg)
 		return;
 
 	/*
-	 * Skip the refresh while a selection is being made, otherwise it would
-	 * move; only follow new output if the cursor is still at the bottom.
+	 * Keep selections and jump hints stable. Only follow new output
+	 * if the cursor is still at the bottom.
 	 */
 	if ((wp->flags & PANE_UNSEENCHANGES) && data->screen.sel == NULL &&
-	    data->cursordrag == CURSORDRAG_NONE) {
+	    data->cursordrag == CURSORDRAG_NONE && data->hints == NULL) {
 		follow = (data->oy == 0 &&
 		    data->cy == screen_size_y(&data->screen) - 1);
 
@@ -3868,6 +4094,12 @@ static const struct {
 	  .flags = 0,
 	  .clear = WINDOW_COPY_CMD_CLEAR_EMACS_ONLY,
 	  .f = window_copy_cmd_jump_forward
+	},
+	{ .command = "jump-hint",
+	  .args = { "", 0, 1, NULL },
+	  .flags = 0,
+	  .clear = WINDOW_COPY_CMD_CLEAR_NEVER,
+	  .f = window_copy_cmd_jump_hint
 	},
 	{ .command = "jump-reverse",
 	  .args = { "", 0, 0, NULL },
@@ -4318,6 +4550,10 @@ window_copy_command(struct window_mode_entry *wme, struct client *c,
 	if (count == 0)
 		return;
 	command = args_string(args, 0);
+	if (data->hints != NULL) {
+		window_copy_clear_hints(data);
+		window_copy_redraw_screen(wme);
+	}
 
 	if (m != NULL && m->valid && !MOUSE_WHEEL(m->b))
 		window_copy_move_mouse(m);
@@ -5887,9 +6123,11 @@ window_copy_update_view(struct window_mode_entry *wme)
 				ox = cx;
 		}
 	}
-	if (ox == data->ox && width == data->line_width)
+	if (ox == data->ox && width == data->line_width &&
+	    (data->hints == NULL || data->hints->top == gd->hsize - data->oy))
 		return (0);
 
+	window_copy_clear_hints(data);
 	data->ox = ox;
 	data->line_width = width;
 	screen_set_selection_offset(&data->screen, width, ox);
@@ -6052,7 +6290,9 @@ window_copy_write_line(struct window_mode_entry *wme,
 	ctx->flags |= SCREEN_WRITE_INPUT;
 #endif
 
-	if (py == 0 && s->rupper < s->rlower && !data->hide_position) {
+	if (data->hints != NULL)
+		window_copy_write_hints(wme, ctx, ft, py);
+	else if (py == 0 && s->rupper < s->rlower && !data->hide_position) {
 		value = options_get_string(oo, "copy-mode-position-format");
 		if (*value != '\0') {
 			expanded = format_expand(ft, value);
@@ -6065,7 +6305,8 @@ window_copy_write_line(struct window_mode_entry *wme,
 		}
 	}
 
-	if (width == 0 && py == data->cy && data->cx >= sx) {
+	if (data->hints == NULL && width == 0 && py == data->cy &&
+	    data->cx >= sx) {
 		screen_write_cursormove(ctx, sx - 1, py, 0);
 		screen_write_putc(ctx, &grid_default_cell, '$');
 	}

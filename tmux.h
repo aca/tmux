@@ -1326,6 +1326,7 @@ struct window_mode {
 			     struct session *, struct winlink *, key_code,
 			     struct mouse_event *);
 
+	int		 (*key_filter)(struct window_mode_entry *, key_code);
 	const char	*(*key_table)(struct window_mode_entry *);
 	void		 (*command)(struct window_mode_entry *, struct client *,
 			     struct session *, struct winlink *, struct args *,

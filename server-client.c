@@ -1949,9 +1949,13 @@ server_client_key_callback(struct cmdq_item *item, void *data)
 	if (server_client_is_default_key_table(c, c->keytable) &&
 	    wp != NULL &&
 	    (wme = TAILQ_FIRST(&wp->modes)) != NULL &&
-	    wme->mode->key_table != NULL)
+	    wme->mode->key_table != NULL) {
+		if (~c->flags & CLIENT_READONLY &&
+		    wme->mode->key_filter != NULL &&
+		    wme->mode->key_filter(wme, key & ~KEYC_MASK_FLAGS))
+			goto out;
 		table = key_bindings_get_table(wme->mode->key_table(wme), 1);
-	else
+	} else
 		table = c->keytable;
 	first = table;
 
