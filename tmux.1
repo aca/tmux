@@ -8897,6 +8897,27 @@ for possible values for
 .Ar prompt\-type .
 .El
 .Sh BUFFERS
+On terminals supporting OSC 5522 paste events,
+.Nm
+requests clipboard data when the user invokes the terminal's paste shortcut.
+If the clipboard offers PNG, it takes precedence over plain text.
+.Nm
+saves the image to a private file named
+.Pa /tmp/tmux-paste-XXXXXXXX.png
+on the server, pastes its path and removes the file when the pane is destroyed.
+Images are limited to 16 MiB and plain text to 4 MiB.
+Both use bracketed paste if enabled by the application.
+The paste does not create a named buffer.
+.Pp
+The outermost
+.Nm
+handles the paste locally, even if the pane is running
+.Xr ssh 1
+or another
+.Nm .
+For a path on a remote host, connect directly to the host before starting
+.Nm .
+.Pp
 .Nm
 maintains a set of named
 .Em paste buffers .

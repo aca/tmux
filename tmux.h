@@ -469,6 +469,7 @@ enum {
 
 	/* Terminal replies, handled in tty-keys.c and never fired. */
 	KEYC_REPORT_CLIPBOARD,
+	KEYC_REPORT_PASTE,
 	KEYC_REPORT_SYNC,
 	KEYC_REPORT_KITTY_GRAPHICS,
 	KEYC_REPORT_DA,
@@ -1507,6 +1508,7 @@ struct window_pane {
 	struct event	 write_timer;
 	uint64_t	 interactive_until;
 
+	struct tty_paste_file *paste_files;
 	struct input_ctx *ictx;
 
 	char		*program_state;
@@ -1954,6 +1956,7 @@ struct tty_style_ctx {
 struct tty {
 	struct client	*client;
 	struct event	 start_timer;
+	struct tty_paste *paste;
 	struct event	 clipboard_timer;
 	struct evbuffer *clipboard_in;
 	int		 clipboard_discard;
@@ -3287,6 +3290,11 @@ int		 tty_acs_reverse_get(struct tty *, const char *, size_t);
 const struct utf8_data *tty_acs_double_borders(int);
 const struct utf8_data *tty_acs_heavy_borders(int);
 const struct utf8_data *tty_acs_rounded_borders(int);
+
+/* tty-paste.c */
+void	tty_paste_receive(struct tty *, const char *, size_t);
+void	tty_paste_cancel(struct tty *);
+void	tty_paste_cleanup(struct window_pane *);
 
 /* tty-keys.c */
 void		tty_keys_build(struct tty *);

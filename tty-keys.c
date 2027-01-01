@@ -53,6 +53,8 @@ struct tty_key_parse {
 };
 
 #define TTY_PROGRAM_STATUS_REPLY_LIMIT 4096
+#define TTY_PASTE_PREFIX "\033]5522;"
+#define TTY_PASTE_PREFIX_LEN (sizeof TTY_PASTE_PREFIX - 1)
 
 static void	tty_keys_add1(struct tty_key **, const char *, key_code);
 static void	tty_keys_add(struct tty *, const char *, key_code);
@@ -257,7 +259,8 @@ static const struct tty_default_key_raw tty_default_raw_keys[] = {
 	{ "\033[I", KEYC_FOCUS_IN },
 	{ "\033[O", KEYC_FOCUS_OUT },
 
-	/* Paste keys. */
+	/* Paste keys and the introducer for clipboard paste events. */
+	{ TTY_PASTE_PREFIX, KEYC_REPORT_PASTE|KEYC_IMPLIED_META },
 	{ "\033[200~", KEYC_PASTE_START|KEYC_IMPLIED_META },
 	{ "\033[201~", KEYC_PASTE_END|KEYC_IMPLIED_META },
 
@@ -863,9 +866,16 @@ tty_keys_clipboard_fragment(struct tty *tty, const char *buf, size_t len)
 	evbuffer_drain(tty->in, i);
 	if (!done)
 		return (0);
-	if (!tty->clipboard_discard)
-		tty_keys_clipboard(tty, EVBUFFER_DATA(tty->clipboard_in),
-		    EVBUFFER_LENGTH(tty->clipboard_in), &size, 1);
+	buf = EVBUFFER_DATA(tty->clipboard_in);
+	len = EVBUFFER_LENGTH(tty->clipboard_in);
+	if (tty->clipboard_discard)
+		tty_paste_cancel(tty);
+	else if (len >= TTY_PASTE_PREFIX_LEN &&
+	    memcmp(buf, TTY_PASTE_PREFIX, TTY_PASTE_PREFIX_LEN) == 0)
+		tty_paste_receive(tty, buf + TTY_PASTE_PREFIX_LEN,
+		    len - TTY_PASTE_PREFIX_LEN - (buf[len - 1] == '\a' ? 1 : 2));
+	else
+		tty_keys_clipboard(tty, buf, len, &size, 1);
 	evbuffer_free(tty->clipboard_in);
 	tty->clipboard_in = NULL;
 	evtimer_del(&tty->key_timer);
@@ -918,6 +928,8 @@ tty_keys_next(struct tty *tty)
 first_key:
 	/* Try to lookup complete key. */
 	n = tty_keys_next1(tty, buf, len, &kp, expired);
+	if (n == 0 && (kp.key & KEYC_MASK_KEY) == KEYC_REPORT_PASTE)
+		goto partial_key;
 	if (n == 0)	/* found */
 		goto complete_key;
 	if (n == 1)
@@ -1011,8 +1023,9 @@ first_key:
 partial_key:
 	log_debug("%s: partial key %.*s", c->name, (int)len, buf);
 
-	if (!(c->flags & CLIENT_BRACKETPASTE) && len >= 5 &&
-	    memcmp(buf, "\033]52;", 5) == 0) {
+	if ((kp.key & KEYC_MASK_KEY) == KEYC_REPORT_PASTE ||
+	    (!(c->flags & CLIENT_BRACKETPASTE) && len >= 5 &&
+	    memcmp(buf, "\033]52;", 5) == 0)) {
 		tty->clipboard_in = evbuffer_new();
 		if (tty->clipboard_in == NULL)
 			fatalx("evbuffer_new failed");
@@ -1047,7 +1060,10 @@ partial_key:
 		if (delay < 500)
 			delay = 500;
 	}
-	if (tty->flags & (TTY_WAITFG|TTY_WAITBG|TTY_OSC52QUERY) ||
+	if (tty->paste != NULL ||
+	    (len >= 3 && len < TTY_PASTE_PREFIX_LEN &&
+	    memcmp(buf, TTY_PASTE_PREFIX, len) == 0) ||
+	    tty->flags & (TTY_WAITFG|TTY_WAITBG|TTY_OSC52QUERY) ||
 	    tty->flags & (TTY_WINSZQUERY|TTY_WINSZPIXELS) ||
 	    (tty->flags & TTY_ALL_REQUEST_FLAGS) != TTY_ALL_REQUEST_FLAGS ||
 	    !TAILQ_EMPTY(&c->input_requests)) {
@@ -1131,6 +1147,7 @@ tty_keys_callback(__unused int fd, __unused short events, void *data)
 	struct tty	*tty = data;
 
 	if (tty->clipboard_in != NULL) {
+		tty_paste_cancel(tty);
 		evbuffer_free(tty->clipboard_in);
 		tty->clipboard_in = NULL;
 		tty->flags &= ~TTY_TIMER;

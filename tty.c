@@ -437,7 +437,7 @@ tty_start_tty(struct tty *tty)
 	if (tty_term_has(tty->term, TTYC_ENBP))
 		tty_putcode(tty, TTYC_ENBP);
 	if (tty->term->flags & TERM_VT100LIKE)
-		tty_puts(tty, "\033[?2031h\033[?996n");
+		tty_puts(tty, "\033[?2031h\033[?996n\033[?5522h");
 
 	tty_start_start_timer(tty);
 
@@ -540,6 +540,7 @@ tty_stop_tty(struct tty *tty)
 	free(tty->pointer);
 	tty->pointer = NULL;
 
+	tty_paste_cancel(tty);
 	evtimer_del(&tty->start_timer);
 	evtimer_del(&tty->clipboard_timer);
 	free(tty->program_status_last);
@@ -606,7 +607,7 @@ tty_stop_tty(struct tty *tty)
 		tty_raw(tty, tty_term_string(tty->term, TTYC_CLEAR));
 
 	if (tty->term->flags & TERM_VT100LIKE)
-		tty_raw(tty, "\033[?2031l");
+		tty_raw(tty, "\033[?5522l\033[?2031l");
 
 	setblocking(c->fd, 1);
 }

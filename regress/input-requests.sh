@@ -16,6 +16,7 @@ TERM=screen
 python3 - "$TEST_TMUX" <<'PY'
 import base64
 import os
+import re
 import select
 import shlex
 import signal
@@ -122,6 +123,7 @@ run("new-session", "-d", "-x", "80", "-y", "24", "-s", "requests",
 
 pid, fd = attach()
 try:
+    read_until(fd, b"\033[?5522h")
     time.sleep(0.5)
 
     run("set-option", "-g", "assume-paste-time", "0")
@@ -142,6 +144,56 @@ try:
     ]
     with tempfile.TemporaryDirectory() as directory:
         output = os.path.join(directory, "reply")
+        # OSC 5522 is consumed by tmux. A one-time grant lists MIME types,
+        # then the terminal answers a single id-tagged request.
+        osc = b"\033]5522;type=read:status="
+        st = b"\033\\"
+        def offer(types, wanted):
+            pw = b":pw=dGVzdA=="
+            os.write(fd, osc + b"OK" + pw + st +
+                osc + b"DATA:mime=Lg==" + pw + b";" +
+                base64.b64encode(types) + st + osc + b"DONE" + pw + st)
+            query = read_until(fd, b"\033]5522;type=read:", b";" + wanted + st)
+            assert pw in query and b":name=" in query, query
+            return re.search(rb":id=[a-zA-Z0-9_-]+", query)[0]
+
+        def transfer(tag, mime, data):
+            # Independent base64 padding, a split terminator and both BEL/ST.
+            os.write(fd, osc + b"OK" + tag + b"\007")
+            for chunk in (data[:7], data[7:]):
+                os.write(fd, osc + b"DATA" + tag + b":mime=" + mime +
+                    b";" + base64.b64encode(chunk) + st[:1])
+                time.sleep(.02)
+                os.write(fd, st[1:])
+            os.write(fd, osc + b"DONE" + tag + st)
+
+        png = base64.b64decode(
+            b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+            b"+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        image = base64.b64encode(b"image/png")
+        text = base64.b64encode(b"text/plain")
+        respawn("stty raw -echo; printf '\\033[?2004hready'; exec cat >%s" %
+            shlex.quote(output), output)
+        wait_pane(b"ready", "paste events")
+        tag = offer(b"text/plain image/png\n", image)
+        transfer(b":id=other", image, png)
+        transfer(tag, image, png)
+        data = wait_file(output, 12 + len(b"/tmp/tmux-paste-XXXXXXXX.png"))
+        match = re.fullmatch(rb"\033\[200~(/[^\033]+\.png)\033\[201~", data)
+        assert match, data
+        image_path = match[1]
+        assert os.stat(image_path).st_mode & 0o777 == 0o600
+        with open(image_path, "rb") as f:
+            assert f.read() == png
+        tag = offer(b"text/plain\n", text)
+        transfer(tag, text, b"tmux\n\xe2\x98\x83\033[201~")
+        expected = data + b"\033[200~tmux\n\xe2\x98\x83^[[201~\033[201~"
+        assert wait_file(output, len(expected)) == expected
+        tag = offer(b"image/png\n", image)
+        os.write(fd, osc + b"OK" + tag + st + osc + b"DATA" + tag +
+            b":mime=" + image + b";!!!!" + st + osc + b"DONE" + tag + st + b"Z")
+        assert wait_file(output, len(expected) + 1) == expected + b"Z"
+
         for name, query, needle, payload, invalid in replies:
             for prefixed in (False, True):
                 for split in (False, True):
@@ -442,4 +494,5 @@ try:
 finally:
     cleanup(pid)
     os.close(fd)
+assert not os.path.exists(image_path), image_path
 PY
