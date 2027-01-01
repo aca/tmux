@@ -1579,6 +1579,13 @@ const struct options_table_entry options_table[] = {
 	  .text = "Keys used for jump hints in copy mode."
 	},
 
+	{ .name = "jump-hint-regex",
+	  .type = OPTIONS_TABLE_STRING,
+	  .scope = OPTIONS_TABLE_WINDOW,
+	  .default_str = "[^[:space:]]{5,}",
+	  .text = "Default regular expression for jump hints in copy mode."
+	},
+
 	{ .name = "jump-hint-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,

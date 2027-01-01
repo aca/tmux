@@ -3215,7 +3215,7 @@ window_copy_cmd_jump_hint(struct window_copy_cmd_state *cs)
 		goto fail;
 	}
 	if (pattern == NULL)
-		pattern = "[^[:space:]]+";
+		pattern = options_get_string(oo, "jump-hint-regex");
 	if (regcomp(&re, pattern, REG_EXTENDED) != 0) {
 		if (cs->c != NULL)
 			status_message_set(cs->c, -1, 1, 0, 0,

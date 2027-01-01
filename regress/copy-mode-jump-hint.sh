@@ -44,6 +44,7 @@ $TMUX2 new -d -x40 -y8 "exec $TMUX attach" || exit 1
 row 1 '한글 hello world'
 
 # Six targets need three keys. Each prefix narrows the displayed set.
+$TMUX set -w jump-hint-regex '[^[:space:]]+' || exit 1
 $TMUX2 send C-b J || exit 1
 row 0 'aaa aas asaee'
 output_is 'one two three' $TMUX capture-pane -pM -S 0 -E 0 || exit 1
@@ -62,6 +63,13 @@ $TMUX send a Escape || exit 1
 row 1 '한글 hello world'
 cursor 5,1,1
 
+# A binding without a pattern uses the window option. An explicit pattern
+# overrides it for one invocation.
+$TMUX set -w jump-hint-regex 'two|hello' || exit 1
+$TMUX send M-j || exit 1
+row 0 'one awo three'
+row 1 '한글 sello world'
+$TMUX send Escape || exit 1
 $TMUX send -X jump-hint 'one|world' || exit 1
 row 1 '한글 hello sorld'
 $TMUX send s || exit 1
@@ -69,16 +77,19 @@ cursor 11,1,1
 $TMUX send -X copy-selection-no-clear || exit 1
 output_is 'hello w' $TMUX show-buffer || exit 1
 $TMUX send -X clear-selection || exit 1
+$TMUX set -wu jump-hint-regex || exit 1
 
 # An empty match must make progress. A failed search must not swallow keys.
 $TMUX send -X jump-hint '^' || exit 1
 $TMUX send h || exit 1
 cursor 10,1,0
 $TMUX set -w mode-keys emacs || exit 1
+# The default excludes short words, including two wide characters.
 $TMUX send M-j || exit 1
-row 0 'aaa aas asaee'
-$TMUX send aas || exit 1
-cursor 4,0,0
+row 0 'one two aaree'
+row 1 '한글 asllo sarld'
+$TMUX send aa || exit 1
+cursor 8,0,0
 
 # Adjacent matches can only display one key at a time. The line number
 # gutter must not affect either the match positions or the copy cursor.

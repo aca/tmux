@@ -2200,11 +2200,13 @@ Jump forward to the specified text.
 (vi: M-j)
 (emacs: M-j)
 .Xc
-Show a key label at the start of each visible word separated by whitespace.
-If
+Show a key label at the start of each nonempty match of the extended
+regular expression
 .Ar pattern
-is given, label nonempty matches of this extended regular expression on
-each visible screen row instead.
+on each visible screen row.
+If omitted, use
+.Ic jump\-hint\-regex ,
+which defaults to runs of five or more non-whitespace characters.
 Type a label to move the copy cursor to the match, extending any active
 selection.
 Each key narrows the matches and shows the remaining keys.
@@ -6195,6 +6197,12 @@ Duplicate and unsupported characters are ignored.
 .Pp
 .It Ic jump\-hint\-prefix\-style Ar style
 Set the style of all but the final key of each jump hint.
+.Pp
+.It Ic jump\-hint\-regex Ar pattern
+Set the default extended regular expression for
+.Ic jump\-hint .
+For example, to label URLs only, use
+.Ql https?://[^[:space:]]+ .
 .Pp
 .It Ic jump\-hint\-style Ar style
 Set the style of the final key of each jump hint.
